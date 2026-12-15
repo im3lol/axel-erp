@@ -1,0 +1,31 @@
+const{test}=require('node:test');
+const assert=require('node:assert/strict');
+const{once}=require('node:events');
+if(!/_test$/.test(process.env.DATABASE_NAME||''))throw Error('An isolated _test database is required');
+process.env.KEYS_DIR='/tmp/events-test-keys';process.env.SECURE_COOKIES='0';
+const db=require('../src/database/client');
+const events=require('../src/modules/events/service');
+test('event receiver enforces account subscriptions, deduplicates, queues durable retries and isolates owners',async t=>{
+ await require('../src/database/migrate').migrate();const server=require('../src/server').createServer();server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{await new Promise(r=>server.close(r));await db.close();});
+ const base='http://127.0.0.1:'+server.address().port;let cookie='';
+ async function call(path,body,expected=200,headers={}){const response=await fetch(base+path,{method:body?'POST':'GET',headers:{Cookie:cookie,...(body?{'Content-Type':'application/json'}:{}),...headers},body:body?JSON.stringify(body):undefined});assert.equal(response.status,expected,await response.clone().text());if(response.headers.get('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];return response.json();}
+ await call('/api/register',{username:'eventowner',name:'Owner',password:'Events-Password!99'});const workspace=(await call('/api/workspaces')).workspaces[0],account=workspace.accounts[0],other=workspace.accounts[1],q='?workspace='+workspace.id+'&account=all';
+ const config={accountId:account.id,subscriptions:{ORDER_CHANGE:'subscription-a'},enabled:true,rotate:true};const secret=await call('/api/admin/amazon-events'+q,config);assert.match(secret.token,/^[a-f0-9]{64}$/);
+ const event={NotificationType:'ORDER_CHANGE',EventTime:new Date().toISOString(),NotificationMetadata:{NotificationId:'event-1',SubscriptionId:'subscription-a'},Payload:{AmazonOrderId:'ORDER-EXACT'}};
+ assert.equal(events.normalize({notificationType:event.NotificationType,eventTime:event.EventTime,notificationMetadata:{notificationId:'lowercase-id',subscriptionId:'subscription-a'},payload:{}}).id,'lowercase-id');
+ assert.throws(()=>events.normalize({...event,NotificationType:'constructor'}));
+ await call('/api/amazon-events/ingest',{accountId:account.id,event},401);
+ const auth={Authorization:'Bearer '+secret.token};await call('/api/amazon-events/ingest',{accountId:other.id,event},401,auth);
+ await call('/api/amazon-events/ingest',{accountId:account.id,event:{...event,NotificationMetadata:{...event.NotificationMetadata,SubscriptionId:'wrong'}}},403,auth);
+ assert.equal((await call('/api/amazon-events/ingest',{accountId:account.id,event},200,auth)).duplicate,false);assert.equal((await call('/api/amazon-events/ingest',{accountId:account.id,event},200,auth)).duplicate,true);
+ const status=await call('/api/amazon-events/status'+q);assert.equal(status.rows.length,1);assert.ok(!JSON.stringify(status).includes(secret.token));assert.ok(!JSON.stringify(status).includes('ORDER-EXACT'));assert.equal((await call('/api/amazon-events/status?workspace='+workspace.id+'&account='+other.id)).rows.length,0);
+ const before=(await db.query('SELECT count(*) n FROM amazon_event_inbox')).rows[0].n;await call('/api/admin/amazon-events/test'+q,{accountId:account.id,event});assert.equal((await db.query('SELECT count(*) n FROM amazon_event_inbox')).rows[0].n,before,'format test never inserts fake events');
+ await events.schedule();const job=(await db.query("SELECT * FROM jobs WHERE type='event-sync' LIMIT 1")).rows[0];assert.equal(job.account_id,account.id);
+ await assert.rejects(events.processBatch(job,async()=>{throw Error('temporary');}));let row=(await db.query('SELECT status,attempts FROM amazon_event_inbox')).rows[0];assert.equal(row.status,'pending');assert.equal(row.attempts,1);
+ await db.query("UPDATE amazon_event_inbox SET available_at=now()");let ran=false;await events.processBatch(job,async()=>{ran=true;await call('/api/amazon-events/ingest',{accountId:account.id,event:{...event,NotificationMetadata:{...event.NotificationMetadata,NotificationId:'event-2'}}},200,auth);});assert.equal(ran,true);
+ const states=(await db.query('SELECT status FROM amazon_event_inbox ORDER BY id')).rows.map(r=>r.status);assert.deepEqual(states,['processed','pending'],'events arriving during processing remain queued');
+ await db.query("UPDATE amazon_event_inbox SET attempts=4 WHERE status='pending'");await assert.rejects(events.processBatch(job,async()=>{throw Error('persistent');}));assert.equal((await db.query('SELECT status FROM amazon_event_inbox ORDER BY id DESC LIMIT 1')).rows[0].status,'failed');
+ await call('/api/admin/amazon-events'+q,{...config,enabled:false,rotate:false});await call('/api/amazon-events/ingest',{accountId:account.id,event},401,auth);
+ await call('/api/admin/amazon-events'+q,{accountId:account.id,enabled:true},400);
+ await call('/api/users'+q,{username:'eventmember',password:'Events-Member!99',name:'Member'});await call('/api/logout',{});await call('/api/login',{username:'eventmember',password:'Events-Member!99'});await call('/api/password',{old:'Events-Member!99',new:'Changed-Events!99'});await call('/api/amazon-events/status'+q,undefined,403);
+});

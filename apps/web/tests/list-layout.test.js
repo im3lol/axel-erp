@@ -1,0 +1,33 @@
+import{test,after}from'node:test';
+import assert from'node:assert/strict';
+import{JSDOM}from'jsdom';
+const dom=new JSDOM('<main></main><div id="toast"></div>',{url:'https://lists.test'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage});
+const{table}=await import('../src/pages/table.js');const{mountSmartFilter}=await import('../src/components/smart-filter.js');const{state}=await import('../src/core.js');after(()=>dom.window.close());
+const tick=()=>new Promise(r=>setImmediate(r));
+const meta={columns:[{k:'date',label:'التاريخ',kind:'date',operators:['between','gte','lte','eq']},{k:'status',label:'الحالة',kind:'enum',operators:['eq','in'],options:[{value:'Shipped',count:30},{value:'Cancelled',count:10}]},{k:'sku',label:'SKU',kind:'text',operators:['contains']}],presets:[]};
+test('quick date/status controls retain unrelated rules, search applies with Enter and OR remains explicit',async()=>{
+ document.querySelector('main').innerHTML='<div id="filter"></div>';const calls=[],root=document.querySelector('#filter');const control=mountSmartFilter(root,{name:'orders',key:'layout-filter',meta,initial:{q:'',filters:{match:'all',rules:[{field:'sku',op:'contains',value:'PRODUCT'}]}},onChange:async value=>{calls.push(value);return true;}});
+ root.querySelector('[data-quick-from]').value='2026-11-01';root.querySelector('[data-quick-to]').value='2026-11-11';root.querySelector('[data-quick-enum="status"]').value='Shipped';root.querySelector('[data-quick-form]').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await tick();assert.equal(calls.at(-1).filters.rules.length,3);assert.ok(calls.at(-1).filters.rules.some(r=>r.field==='sku'));assert.equal(calls.at(-1).filters.rules.find(r=>r.field==='date').to,'2026-11-11');
+ const search=root.querySelector('[data-search]');search.value='ORDER-123';search.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await tick();assert.equal(calls.at(-1).q,'ORDER-123');
+ await control.setState({q:'',filters:{match:'any',rules:[{field:'status',op:'eq',value:'Cancelled'}]}});assert.equal(root.querySelector('[data-quick-enum]').disabled,true);assert.equal(root.querySelector('[data-quick-hint]').hidden,false);control.dispose();
+});
+test('quality guidance has its own wrapping column track, separate from links and actions',async()=>{
+ localStorage.clear();state.user={id:10,role:'owner'};state.workspace={id:'workspace'};state.account={id:'account'};
+ document.querySelector('main').innerHTML='<div id="quality"></div>';const root=document.querySelector('#quality');
+ const cols=[{k:'issue',label:'المعلومة المطلوبة'},{k:'fix',label:'المطلوب لاستكمالها'},{k:'recordsLink',label:'فتح السجلات',t:'l'},{k:'sourceLink',label:'المصدر / الاستكمال',t:'l'}];
+ const long='أكمل ASIN وحساب Amazon وتكلفة Office Price المؤكدة ثم حدّث المنتجات. '.repeat(8);
+ globalThis.fetch=async()=>({ok:true,json:async()=>({name:'data-quality',cols,filterMeta:{columns:[],presets:[]},rows:[{id:1,issue:'تكلفة ناقصة',fix:long,recordsLink:'#orders?account=account',sourceLink:'#sheet-costs?account=account'}],page:1,pageSize:50,total:1,baseTotal:1})});
+ await table(root,'data-quality',{entry:false});const grid=root.querySelector('.data-grid'),cells=grid.querySelectorAll('tbody td');
+ assert.equal(grid.querySelectorAll('colgroup col').length,5);assert.equal(grid.querySelectorAll('col')[1].style.width,'360px');
+ assert.equal(cells[1].querySelector('.cell-content').textContent,long);assert.equal(cells[1].className,'cell-text');assert.equal(cells[2].className,'cell-link');assert.equal(cells[2].querySelector('a').getAttribute('href'),'#orders?account=account');assert.equal(cells[4].querySelectorAll('button').length,1);
+ root.querySelector('[data-details]').click();assert.ok(root.querySelector('dialog').textContent.includes(long));
+});
+test('column visibility and density stay local, row details retain hidden fields, and paging/filter export stays scoped',async()=>{
+ localStorage.clear();state.user={id:10,role:'owner'};state.workspace={id:'workspace'};state.account={id:'account'};document.querySelector('main').innerHTML='<div id="list"></div>';const root=document.querySelector('#list'),requests=[];
+ globalThis.fetch=async path=>{requests.push(String(path));const p=new URL(String(path),'https://lists.test').searchParams;return{ok:true,json:async()=>({name:'orders',cols:[{k:'date',label:'التاريخ',t:'d'},{k:'orderId',label:'رقم الطلب'},{k:'status',label:'الحالة'},{k:'sku',label:'SKU'},{k:'city',label:'المدينة'},{k:'itemPrice',label:'قيمة البيع',t:'m'}],filterMeta:meta,rows:[{id:1,date:'2026-11-11',orderId:'ORDER-123',status:'Shipped',sku:'SKU1',city:'Cairo',itemPrice:100}],page:Number(p.get('page')||1),pageSize:50,total:120,baseTotal:120,analytics:null})};};
+ await table(root,'orders',{entry:false});const originalRequests=requests.length;assert.equal(root.querySelector('[data-sort="city"]'),null);root.querySelector('[data-details]').click();assert.equal(root.querySelector('dialog').hasAttribute('open'),true);assert.match(root.querySelector('dialog').textContent,/Cairo/);root.querySelector('[data-detail-close]').click();assert.equal(root.querySelector('dialog').hasAttribute('open'),false);
+ const city=root.querySelector('[data-column="city"]');city.checked=true;city.dispatchEvent(new dom.window.Event('change'));assert.ok(root.querySelector('[data-sort="city"]'));const density=root.querySelector('[data-density]');density.value='compact';density.dispatchEvent(new dom.window.Event('change'));assert.ok(root.querySelector('.density-compact'));assert.equal(requests.length,originalRequests,'view preferences do not reload all data');
+ root.querySelector('[data-page-number]').value='2';root.querySelector('[data-page-form]').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await tick();assert.equal(new URL(requests.at(-1),'https://lists.test').searchParams.get('page'),'2');const download=new URL(root.querySelector('a[href*="/export?"]').href);assert.equal(download.searchParams.get('account'),'account');assert.ok(root.querySelector('.table-filter').compareDocumentPosition(root.querySelector('table'))&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+ await table(root,'orders',{entry:false});assert.ok(root.querySelector('[data-sort="city"]'));assert.ok(root.querySelector('.density-compact'));
+ state.account={id:'different-account'};await table(root,'orders',{entry:false});assert.equal(root.querySelector('[data-sort="city"]'),null);assert.ok(root.querySelector('.density-comfortable'),'display preferences are scoped to account and user');
+});

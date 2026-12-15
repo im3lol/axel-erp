@@ -1,0 +1,130 @@
+name: axel-erp
+x-runtime: &runtime
+  image: axel-erp-api:local
+  build:
+    context: .
+    dockerfile: infra/docker/api/Dockerfile
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  secrets: [postgres_password]
+  environment: &environment
+    DATABASE_HOST: db
+    DATABASE_NAME: "${DATABASE_NAME:-axel}"
+    DATABASE_USER: axel
+    DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+    KEYS_DIR: /var/lib/axel/keys
+    AMAZON_KEYS: /var/lib/axel/keys/amazon-keys.json
+    GOOGLE_KEY: /var/lib/axel/keys/google-key.json
+    SECURE_COOKIES: "${SECURE_COOKIES:-auto}"
+    POLL_INTERVAL_MS: "${POLL_INTERVAL_MS:-300000}"
+    AMAZON_HISTORY_FROM: "${AMAZON_HISTORY_FROM:-2024-11-02}"
+    ORDERS_API_ENABLED: "${ORDERS_API_ENABLED:-1}"
+    AUTO_SYNC: "${AUTO_SYNC:-1}"
+    DATA_FROM: "${DATA_FROM:-2026-01-01}"
+    TZ: Africa/Cairo
+  volumes:
+    - app_keys:/var/lib/axel/keys
+  logging:
+    driver: json-file
+    options: {max-size: 10m,max-file: "3"}
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: axel
+      POSTGRES_DB: "${DATABASE_NAME:-axel}"
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U axel -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  migrate:
+    <<: *runtime
+    restart: "no"
+    command: [node,apps/api/src/database/migrate.js]
+    depends_on: {db: {condition: service_healthy}}
+  api:
+    <<: *runtime
+    restart: unless-stopped
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD,node,-e,"fetch('http://127.0.0.1:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    stop_grace_period: 30s
+  worker:
+    <<: *runtime
+    restart: unless-stopped
+    command: [node,apps/api/src/worker.js]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    stop_grace_period: 35s
+  orders-worker:
+    <<: *runtime
+    restart: unless-stopped
+    command: [node,apps/api/src/orders-worker.js]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    stop_grace_period: 35s
+  sheets-worker:
+    <<: *runtime
+    restart: unless-stopped
+    command: [node,apps/api/src/sheets-worker.js]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    stop_grace_period: 70s
+  web:
+    image: axel-erp-web:local
+    build:
+      context: .
+      dockerfile: infra/docker/web/Dockerfile
+      args:
+        AXEL_SHARE_ORIGIN: "${AXEL_SHARE_ORIGIN:-}"
+    restart: unless-stopped
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"]
+    depends_on: {api: {condition: service_healthy}}
+    read_only: true
+    tmpfs: [/tmp,/var/cache/nginx,/var/run]
+    healthcheck:
+      test: [CMD-SHELL,"wget -q -O /dev/null http://127.0.0.1:3000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  backup:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    entrypoint: [/bin/sh,/opt/backup.sh]
+    environment:
+      PGHOST: db
+      PGUSER: axel
+      PGDATABASE: "${DATABASE_NAME:-axel}"
+      BACKUP_RETENTION: "${BACKUP_RETENTION:-14}"
+    secrets: [postgres_password]
+    volumes:
+      - ./infra/docker/backup/backup.sh:/opt/backup.sh:ro
+      - postgres_backups:/backups
+      - app_keys:/keys:ro
+    depends_on: {migrate: {condition: service_completed_successfully}}
+  import-legacy:
+    <<: *runtime
+    profiles: [tools]
+    command: [node,tools/migration/import-sqlite.cjs]
+    volumes:
+      - app_keys:/var/lib/axel/keys
+      - legacy_sqlite:/legacy:ro
+    depends_on: {migrate: {condition: service_completed_successfully}}
+volumes:
+  postgres_data:
+  postgres_backups:
+  app_keys:
+  legacy_sqlite:
+    external: true
+    name: axel-amazon-manager_app-data
+secrets:
+  postgres_password:
+    file: ./storage/secrets/postgres_password

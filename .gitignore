@@ -1,0 +1,30 @@
+# Business data, backups and API keys live outside this folder (%USERPROFILE%\AmazonManager).
+# These rules are a second line of defence in case a copy ever lands here.
+data/
+data-test/
+backups/
+samples/
+*.db
+*.db-wal
+*.db-shm
+*.db.imported
+amazon-keys.json
+google-key.json
+gen-lang-client-*.json
+amazon-app/secrets/*
+legacy/sqlite-v1/secrets/*
+*.download
+!amazon-app/secrets/README.md
+!**/.env.example
+*.keys.json
+.env
+.env.*
+node_modules/
+storage/
+apps/web/dist/
+.claude/
+reports/
+
+# USB transfer package: holds the encryption key, DB password and Google key.
+AXEL-ERP-Transfer/
+*.pem

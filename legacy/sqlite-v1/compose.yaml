@@ -1,0 +1,42 @@
+name: axel-amazon-manager
+services:
+  app:
+    build: .
+    image: axel-amazon-manager:local
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    environment:
+      TZ: Africa/Cairo
+      PORT: "3000"
+      DATA_DIR: /var/lib/amazon-manager/data
+      BACKUP_DIR: /var/lib/amazon-manager/backups
+      BACKUP_RETENTION: "${BACKUP_RETENTION:-14}"
+      BACKUPS_ENABLED: "1"
+      AUTO_SYNC: "${AUTO_SYNC:-1}"
+      POLL_INTERVAL_MS: "${POLL_INTERVAL_MS:-300000}"
+      AMAZON_HISTORY_FROM: "${AMAZON_HISTORY_FROM:-2024-11-02}"
+      SECURE_COOKIES: "${SECURE_COOKIES:-0}"
+      AMAZON_KEYS: /run/secrets/amazon-keys.json
+      GOOGLE_KEY: /run/secrets/google-key.json
+      PRODUCT_SHEET_ID: "${PRODUCT_SHEET_ID:-}"
+      PRODUCT_SHEET_TAB: "${PRODUCT_SHEET_TAB:-Master sheet 1.0}"
+    volumes:
+      - app-data:/var/lib/amazon-manager
+      - ./secrets:/run/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  app-data:

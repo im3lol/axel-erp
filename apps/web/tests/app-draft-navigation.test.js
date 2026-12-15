@@ -1,0 +1,13 @@
+import{test,after}from'node:test';import assert from'node:assert/strict';import{JSDOM}from'jsdom';
+const dom=new JSDOM('<div id="app"></div><div id="toast"></div>',{url:'https://draft-app.test/#inventory'});
+Object.assign(globalThis,{window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,sessionStorage:dom.window.sessionStorage,location:dom.window.location,CustomEvent:dom.window.CustomEvent,Event:dom.window.Event});
+const user={id:1,role:'owner',name:'Owner',canDashboard:true},workspace={id:'workspace',name:'AXEL',accounts:[{id:'a',name:'Axel'},{id:'b',name:'Novena'}]};
+globalThis.fetch=async path=>{const key=new URL(path,'https://draft-app.test').pathname;let data;if(key==='/api/me')data={user};else if(key==='/api/workspaces')data={workspaces:[workspace]};else if(key==='/api/notifications')data={rows:[],unread:0,latestId:0};else if(key.startsWith('/api/views/'))data={rows:[],cols:[{k:'sku',label:'SKU'}],page:1,total:0,baseTotal:0,pageSize:50,filterMeta:{columns:[],presets:[]}};else if(key==='/api/logout')data={ok:true};else throw Error('Unexpected '+key);return{ok:true,json:async()=>data};};
+const wait=async predicate=>{for(let i=0;i<100&&!predicate();i++)await new Promise(r=>setTimeout(r,5));assert.ok(predicate());};
+after(async()=>{document.querySelector('#logout')?.click();await new Promise(r=>setImmediate(r));dom.window.close();});
+test('app preserves a dirty product form and scope when navigation is cancelled, then permits explicit discard',async()=>{
+ await import('../src/app.js');await wait(()=>document.querySelector('#entry-form'));const{state}=await import('../src/core.js');const form=document.querySelector('#entry-form');form.elements.sku.focus();form.elements.sku.value='DRAFT-SKU';
+ location.hash='#orders';await wait(()=>document.querySelector('[data-draft-stay]'));document.querySelector('[data-draft-stay]').click();await wait(()=>location.hash==='#inventory');assert.equal(document.querySelector('#entry-form'),form);assert.equal(form.elements.sku.value,'DRAFT-SKU');
+ document.dispatchEvent(new CustomEvent('axel:scope',{detail:'b'}));await wait(()=>document.querySelector('[data-draft-stay]'));document.querySelector('[data-draft-stay]').click();await new Promise(r=>setImmediate(r));assert.equal(state.account,null);assert.equal(document.querySelector('#entry-form'),form);
+ location.hash='#orders';await wait(()=>document.querySelector('[data-draft-leave]'));document.querySelector('[data-draft-leave]').click();await wait(()=>document.querySelector('#page-title').textContent==='الطلبات');assert.equal(document.querySelector('#entry-form'),null);
+});

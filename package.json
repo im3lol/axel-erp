@@ -1,0 +1,27 @@
+{
+  "name": "axel-erp",
+  "private": true,
+  "version": "2.0.0",
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/domain"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "npm start --workspace @axel/api",
+    "test": "node --test packages/domain/tests/*.test.js apps/api/tests/*.test.js",
+    "test:web": "node --test apps/web/tests/*.test.js",
+    "build:web": "npm run build --workspace @axel/web",
+    "db:migrate": "node apps/api/src/database/migrate.js"
+  },
+  "devDependencies": {
+    "@babel/generator": "^7.28.0",
+    "@babel/parser": "^7.28.0",
+    "@babel/traverse": "^7.28.0",
+    "@babel/types": "^7.28.0",
+    "jsdom": "^30.1.3"
+  }
+}

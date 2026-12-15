@@ -1,0 +1,8 @@
+# Named tunnel for axelops.sellerctrl.com (tunnel "axel-erp", created with the cloudflared CLI).
+# Origin is nginx's internal port 3001: the only listener that trusts CF-Connecting-IP and tags requests as public.
+tunnel: b86948f7-aad8-4f10-8e14-1392260758ba
+credentials-file: /etc/cloudflared/creds.json
+ingress:
+  - hostname: axelops.sellerctrl.com
+    service: http://web:3001
+  - service: http_status:404

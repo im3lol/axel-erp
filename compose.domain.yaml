@@ -1,0 +1,19 @@
+# Public access on https://axelops.sellerctrl.com through a named Cloudflare tunnel (stable hostname).
+# Credentials stay in ~/.cloudflared, outside the project and images.
+services:
+  tunnel:
+    image: cloudflare/cloudflared@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+    command: [tunnel, --no-autoupdate, --config, /etc/cloudflared/config.yml, run]
+    restart: unless-stopped
+    volumes:
+      - ./infra/cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+      - ${HOME}/.cloudflared/b86948f7-aad8-4f10-8e14-1392260758ba.json:/etc/cloudflared/creds.json:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}

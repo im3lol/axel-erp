@@ -1,0 +1,33 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const dom=new JSDOM('<main></main><div id="toast"></div>',{url:'https://filters.test'});
+globalThis.window=dom.window;globalThis.location=dom.window.location;globalThis.sessionStorage=dom.window.sessionStorage;globalThis.document=dom.window.document;globalThis.localStorage=dom.window.localStorage;
+const {mountSmartFilter}=await import('../src/components/smart-filter.js');
+const {table}=await import('../src/pages/table.js');
+const {state}=await import('../src/core.js');
+after(()=>dom.window.close());
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const meta={columns:[{k:'status',label:'الحالة',kind:'enum',operators:['in','eq','empty'],options:[{value:'Shipped',count:10},{value:'Cancelled',count:2}]},{k:'amount',label:'القيمة',kind:'number',operators:['between','gte','empty']}],presets:[{label:'الملغى',filters:{match:'all',rules:[{field:'status',op:'eq',value:'Cancelled'}]}}]};
+test('smart filter applies multiple typed rules, chips, saved views and reset without losing search focus',async()=>{
+ document.querySelector('main').innerHTML='<div id="filters"></div>';const root=document.querySelector('#filters'),calls=[];
+ const control=mountSmartFilter(root,{meta,initial:{q:'',filters:{match:'all',rules:[]}},key:'unit-filter',name:'orders',onChange:async next=>{calls.push(next);return true;}});
+ root.querySelector('[data-preset]').click();await tick();assert.equal(calls.at(-1).filters.rules[0].value,'Cancelled');
+ root.querySelector('[data-add]').click();const field=root.querySelector('[data-field="1"]');field.value='amount';field.dispatchEvent(new dom.window.Event('change'));
+ const value=root.querySelector('[data-value="1"]'),to=root.querySelector('[data-to="1"]');value.value='10';value.dispatchEvent(new dom.window.Event('input'));to.value='25';to.dispatchEvent(new dom.window.Event('input'));
+ root.querySelector('[data-apply]').click();await tick();assert.deepEqual(calls.at(-1).filters.rules[1],{field:'amount',op:'between',value:'10',to:'25'});
+ root.querySelector('[data-save-name]').value='Saved range';root.querySelector('[data-save]').click();assert.equal(JSON.parse(localStorage.getItem('unit-filter:saved'))[0].state.filters.rules.length,2);
+ root.querySelector('[data-remove-applied="0"]').click();await tick();assert.equal(calls.at(-1).filters.rules.length,1);
+ const saved=root.querySelector('[data-saved]');saved.value='0';saved.dispatchEvent(new dom.window.Event('change'));await tick();assert.equal(calls.at(-1).filters.rules.length,2);
+ const search=root.querySelector('[data-search]');search.focus();search.value='SKU-123';search.dispatchEvent(new dom.window.Event('input'));await new Promise(resolve=>setTimeout(resolve,450));assert.equal(document.activeElement,search);assert.equal(calls.at(-1).q,'SKU-123');
+ root.querySelector('[data-reset]').click();await tick();assert.deepEqual(calls.at(-1),{q:'',filters:{match:'all',rules:[]}});control.dispose();
+});
+test('table requests/export share filters and server counts instead of filtering the visible page',async()=>{
+ state.user={id:101,role:'owner'};state.workspace={id:'workspace',accounts:[]};state.account=null;
+ document.querySelector('main').innerHTML='<div id="table"></div>';const root=document.querySelector('#table'),requests=[];
+ globalThis.fetch=async url=>{requests.push(String(url));const q=new URL(String(url),'https://filters.test').searchParams;const filtered=JSON.parse(q.get('filters')).rules.length>0;return {ok:true,json:async()=>({name:'orders',cols:[{k:'status',label:'الحالة'},{k:'amount',label:'القيمة',t:'m'}],filterMeta:meta,rows:filtered?[{id:2,status:'Cancelled',amount:15}]:[{id:1,status:'Shipped',amount:10},{id:2,status:'Cancelled',amount:15}],page:1,pageSize:50,total:filtered?25:100,baseTotal:100,analytics:null})};};
+ await table(root,'orders',{entry:false});root.querySelector('[data-preset]').click();await tick();await tick();
+ assert.match(root.querySelector('.table-toolbar').textContent,/25/);assert.equal(root.querySelectorAll('tbody tr').length,1);
+ const request=new URL(requests.at(-1),'https://filters.test'),download=new URL(root.querySelector('a[href*="/export?"]').getAttribute('href'),'https://filters.test');
+ assert.equal(request.searchParams.get('filters'),download.searchParams.get('filters'));assert.equal(download.searchParams.get('workspace'),'workspace');assert.equal(download.searchParams.get('account'),'all');
+});

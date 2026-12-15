@@ -1,0 +1,16 @@
+services:
+ api:
+  command: [node,--watch,apps/api/src/server.js]
+  volumes:
+   - ./apps/api/src:/app/apps/api/src:ro
+   - ./packages/domain/src:/app/packages/domain/src:ro
+ worker:
+  command: [node,--watch,apps/api/src/worker.js]
+  volumes:
+   - ./apps/api/src:/app/apps/api/src:ro
+   - ./packages/domain/src:/app/packages/domain/src:ro
+ web:
+  develop:
+   watch:
+    - action: rebuild
+      path: ./apps/web/src

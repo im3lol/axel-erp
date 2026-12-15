@@ -1,0 +1,18 @@
+services:
+ test:
+  image: axel-erp-api:local
+  working_dir: /app
+  command: [node,--test,packages/domain/tests/domain.test.js,apps/api/tests/scope.test.js,apps/api/tests/amazon-sync.test.js,apps/api/tests/cookies.test.js,apps/api/tests/filtering.test.js]
+  environment:
+   DATABASE_HOST: db
+   DATABASE_USER: axel
+   DATABASE_NAME: axel_test
+   DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+   AUTO_SYNC: "0"
+  secrets: [postgres_password]
+  volumes:
+   - ./apps/api:/app/apps/api:ro
+   - ./packages/domain:/app/packages/domain:ro
+   - ./database:/app/database:ro
+  depends_on: {db: {condition: service_healthy}}
+  profiles: [test]

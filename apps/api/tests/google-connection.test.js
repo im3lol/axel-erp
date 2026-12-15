@@ -1,0 +1,32 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+test('Google settings save paused, retain encrypted-store key, reject mismatched metadata and never expose credentials',async t=>{
+ const db=require('../src/database/client'),settings=require('../src/repositories/settings.repository'),sheets=require('../src/integrations/google-sheets');
+ const originals={query:db.query,set:settings.set,connection:sheets.connection};let saved;
+ db.query=async()=>({rowCount:0,rows:[]});settings.set=async(name,value)=>{saved={name,value};};sheets.connection=async()=>saved?.value||{enabled:false};
+ t.after(()=>{db.query=originals.query;settings.set=originals.set;sheets.connection=originals.connection;});
+ const routes=require('../src/modules/admin/routes'),save=routes['POST /api/admin/google'];
+ const req={user:{role:'owner'},scope:{workspace:{id:'workspace'},account:null}};
+ const {privateKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048});const key={type:'service_account',client_email:'reader@example.test',project_id:'test-project-123',private_key:privateKey.export({type:'pkcs8',format:'pem'})};
+ const body={serviceAccount:JSON.stringify(key),sheetId:'https://docs.google.com/spreadsheets/d/sheet_test_123/edit',tab:'Master sheet 1.0',enabled:false};
+ const result=await save(req,body);assert.equal(result.google.configured,true);assert.equal(result.google.enabled,false);assert.equal(result.google.projectId,key.project_id);assert.equal(result.google.sheetId,'sheet_test_123');assert.equal(saved.name,'google:workspace');assert.equal(saved.value.key.private_key,key.private_key);assert.equal(JSON.stringify(result).includes('PRIVATE KEY'),false);assert.equal('key' in result.google,false);
+ await save(req,{...body,serviceAccount:'',projectId:key.project_id,enabled:true});assert.equal(saved.value.key.private_key,key.private_key);assert.equal(saved.value.enabled,true);
+ const before=saved;
+ await assert.rejects(save(req,{...body,projectId:'different-project'}),error=>error.status===400);assert.equal(saved,before);
+ await assert.rejects(save(req,{...body,enabled:'true'}),error=>error.status===400);assert.equal(saved,before);
+ await assert.rejects(save({...req,scope:{...req.scope,account:{id:'a'}}},body),error=>error.status===400);
+ await save(req,{disconnect:true});assert.equal(saved.value.key,undefined);assert.equal(saved.value.projectId,key.project_id);assert.equal(saved.value.enabled,false);
+});
+test('paused connection test only reads headers; paused sync cannot import or call Google',async t=>{
+ const settings=require('../src/repositories/settings.repository'),sheets=require('../src/integrations/google-sheets'),model=require('@axel/domain/src/sheet-products');
+ const originalGet=settings.get,originalFetch=global.fetch;
+ const {privateKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
+ settings.get=async()=>({enabled:false,key:{client_email:'reader@example.test',private_key:privateKey.export({type:'pkcs8',format:'pem'})},sheetId:'sheet_test_123',tab:'Master sheet 1.0'});
+ const header=[];for(const [key,label]of Object.entries(model.headers))header[model.columns[key]]=label;
+ const calls=[];global.fetch=async(url,options)=>{calls.push({url,options});return {ok:true,status:200,json:async()=>calls.length===1?{access_token:'synthetic-token'}:{values:[header]}};};
+ t.after(()=>{settings.get=originalGet;global.fetch=originalFetch;});
+ assert.match(await sheets.testConnection('workspace'),/تم التحقق/);assert.equal(calls.length,2);assert.match(decodeURIComponent(calls[1].url),/A1:AC1/);
+ const jwt=JSON.parse(Buffer.from(calls[0].options.body.get('assertion').split('.')[1],'base64url'));assert.equal(jwt.scope,'https://www.googleapis.com/auth/spreadsheets.readonly');
+ await assert.rejects(sheets.syncProducts('workspace'),/غير مفعّل/);assert.equal(calls.length,2);
+});

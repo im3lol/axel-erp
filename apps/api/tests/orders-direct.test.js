@@ -1,0 +1,54 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+if(!/_test$/.test(process.env.DATABASE_NAME||''))throw Error('Isolated test database required');
+process.env.KEYS_DIR='/tmp/orders-direct-keys';
+const db=require('../src/database/client'),store=require('../src/repositories/data.repository'),{step,refreshMissing}=require('../src/integrations/orders-sync'),{KEY}=require('@axel/domain/src/importers');
+const make=(id,price='100',sku='S')=>({orderId:id,createdTime:'2026-11-01T00:00:00Z',lastUpdatedTime:'2026-11-10T00:00:00Z',salesChannel:{channelName:'AMAZON',marketplaceId:'ARBP9OOSHTCHU',marketplaceName:'Amazon.eg'},fulfillment:{fulfillmentStatus:'SHIPPED',fulfilledBy:'AMAZON'},orderItems:[{orderItemId:'I-'+id,quantityOrdered:2,product:{sellerSku:sku,asin:'ASIN'},proceeds:{breakdowns:[{type:'ITEM',subtotal:{amount:price,currencyCode:'EGP'}}]},fulfillment:{quantityFulfilled:2,quantityUnfulfilled:0}}]});
+const ok=body=>new Response(JSON.stringify(body),{headers:{'content-type':'application/json','x-amzn-RateLimit-Limit':'0.0056'}});
+test('durable pagination, seller isolation, frozen keys, repeated pages, reports and fail-closed matching',{timeout:60000},async t=>{
+ await require('../src/database/migrate').migrate();t.after(()=>db.close());
+ const accounts=(await db.query('SELECT id,name,workspace_id,marketplace FROM amazon_accounts ORDER BY name')).rows,a=accounts[0],b=accounts[1];
+ const raw={account:a.name,sku:'S',asin:'ASIN','amazon-order-id':'EXISTING','purchase-date':'2026-11-01T00:00:00Z','last-updated-date':'2026-11-02T00:00:00Z','order-status':'Shipped','item-status':'Shipped','sales-channel':'Amazon.eg',quantity:2,'item-price':100,currency:'EGP'};
+ await store.ingest('orders',[raw,{...raw,account:b.name}],KEY.orders);const before=(await db.query("SELECT id,ukey FROM rows WHERE account_id=$1 AND kind='orders'",[a.id])).rows[0];await store.setNote('order-cost',before.ukey,'17.5');
+ const now=Date.now()+86400000;let requests=[];
+ const first=await step(a,async url=>{requests.push(url);return ok({orders:[make('EXISTING')],pagination:{nextToken:'PAGE2'}});},now);
+ assert.equal(first.updated,1);assert.equal(first.complete,false);let state=(await db.query('SELECT * FROM amazon_orders_sync WHERE account_id=$1',[a.id])).rows[0];assert.equal(state.cursor_at,null);assert.equal(state.next_token,'PAGE2');
+ const second=await step(a,async url=>{requests.push(url);return ok({orders:[make('NEW','200')]});},now+5000);assert.equal(second.added,1);assert.equal(second.complete,true);assert.equal(new URL(requests[1],'https://amazon.test').searchParams.get('paginationToken'),'PAGE2');
+ assert.equal((await store.getNotes('order-cost')).get(before.ukey),'17.5');assert.equal((await db.query('SELECT id FROM rows WHERE ukey=$1',[before.ukey])).rows[0].id,before.id);
+ assert.equal((await db.query("SELECT count(*) AS n FROM rows WHERE kind='orders' AND account_id=$1",[b.id])).rows[0].n,1);
+ const notices=(await db.query("SELECT count(*) AS n FROM notifications WHERE kind='orders'")).rows[0].n;
+ await step(a,async()=>ok({orders:[make('EXISTING'),make('NEW','200')]}),now+310000);assert.equal((await db.query("SELECT count(*) AS n FROM notifications WHERE kind='orders'")).rows[0].n,notices,'replay is quiet');
+ await store.ingest('orders',[{...raw,'item-price':999,'last-updated-date':'2026-11-20T00:00:00Z'},{...raw,sku:'EXTRA'}],KEY.orders);assert.equal((await db.query("SELECT count(*) AS n FROM rows WHERE account_id=$1 AND kind='orders' AND data->>'amazon-order-id'='EXISTING'",[a.id])).rows[0].n,1,'report cannot duplicate API-owned order');
+ assert.equal(JSON.parse((await db.query('SELECT data FROM rows WHERE id=$1',[before.id])).rows[0].data)['item-price'],100);
+ const checkpoint=(await db.query('SELECT cursor_at FROM amazon_orders_sync WHERE account_id=$1',[a.id])).rows[0].cursor_at;
+ const failed=await step(a,async()=>ok({orders:[make('BAD')],pagination:{nextToken:'X'}}),now+620000);assert.equal(failed.complete,false);
+ const replay=await step(a,async()=>ok({orders:[make('SHOULD-NOT-IMPORT')],pagination:{nextToken:'X'}}),now+625000);assert.match(replay.error,/تكررت/);assert.equal((await db.query('SELECT cursor_at FROM amazon_orders_sync WHERE account_id=$1',[a.id])).rows[0].cursor_at,checkpoint);assert.equal((await db.query("SELECT count(*) AS n FROM rows WHERE data->>'amazon-order-id'='SHOULD-NOT-IMPORT'")).rows[0].n,0);
+ await db.query('UPDATE amazon_orders_sync SET next_token=NULL,seen_tokens=\'[]\' WHERE account_id=$1',[a.id]);
+ await store.ingest('orders',[{...raw,'amazon-order-id':'AMB'},{...raw,'amazon-order-id':'AMB'}],KEY.orders);
+ const review=await step(a,async()=>ok({orders:[make('AMB')]}),now+1000000);assert.equal(review.reviews,1);assert.equal((await db.query('SELECT count(*) AS n FROM amazon_order_snapshots WHERE error IS NOT NULL')).rows[0].n,1);
+ const count=(await db.query("SELECT count(*) AS n FROM rows WHERE kind='orders'")).rows[0].n;
+ const quota=await step(a,async()=>new Response(JSON.stringify({errors:[{code:'QuotaExceeded'}]}),{status:429,headers:{'retry-after':'600'}}),now+1400000);assert.match(quota.error,/429/);assert.equal((await db.query("SELECT count(*) AS n FROM rows WHERE kind='orders'")).rows[0].n,count);assert.ok(Date.parse((await db.query('SELECT next_run_at FROM amazon_orders_sync WHERE account_id=$1',[a.id])).rows[0].next_run_at)>=now+2000000);
+ const incomplete=make('NO-PRICE');delete incomplete.orderItems[0].proceeds;
+ await step(a,async()=>ok({orders:[incomplete]}),now+2100000);
+ assert.equal(JSON.parse((await db.query("SELECT data FROM rows WHERE account_id=$1 AND data->>'amazon-order-id'='NO-PRICE'",[a.id])).rows[0].data)['item-price'],null);
+ await db.query("UPDATE amazon_order_snapshots SET detail_after=now()-interval '1 second' WHERE account_id=$1 AND order_id='NO-PRICE'",[a.id]);
+ await refreshMissing(a,async()=>ok({order:make('NO-PRICE','80')}));
+ assert.equal(JSON.parse((await db.query("SELECT data FROM rows WHERE account_id=$1 AND data->>'amazon-order-id'='NO-PRICE'",[a.id])).rows[0].data)['item-price'],80);
+ assert.equal((await db.query("SELECT detail_after FROM amazon_order_snapshots WHERE account_id=$1 AND order_id='NO-PRICE'",[a.id])).rows[0].detail_after,null);
+ const missingOld=make('EXISTING');delete missingOld.orderItems[0].proceeds;
+ await step(a,async()=>ok({orders:[missingOld]}),now+2500000);
+ assert.equal(JSON.parse((await db.query('SELECT data FROM rows WHERE id=$1',[before.id])).rows[0].data)['item-price'],100,'missing API value must not erase a known report/API amount');
+ assert.match((await db.query("SELECT error FROM amazon_order_snapshots WHERE account_id=$1 AND order_id='EXISTING'",[a.id])).rows[0].error,/الاحتفاظ/);
+
+ // Pending prices matter to the forecast and use the same durable detail retry.
+ const waiting=(id,amount)=>{const o=make(id,amount);o.fulfillment.fulfillmentStatus='PENDING';o.orderItems[0].product.price={unitPrice:{amount:'75',currencyCode:'EGP'}};o.orderItems[0].fulfillment={quantityFulfilled:0,quantityUnfulfilled:2};if(amount===null)delete o.orderItems[0].proceeds;return o;};
+ const cancelled=waiting('CANCEL-NO-PRICE',null);cancelled.fulfillment.fulfillmentStatus='CANCELLED';const external=waiting('EXTERNAL-NO-PRICE',null);external.salesChannel.channelName='NON_AMAZON';
+ await step(a,async()=>ok({orders:[waiting('WAIT-PRICE',null),cancelled,external]}),now+2900000);
+ assert.ok((await db.query("SELECT detail_after FROM amazon_order_snapshots WHERE account_id=$1 AND order_id='WAIT-PRICE'",[a.id])).rows[0].detail_after);
+ assert.ok((await db.query("SELECT detail_after FROM amazon_order_snapshots WHERE account_id=$1 AND order_id IN ('CANCEL-NO-PRICE','EXTERNAL-NO-PRICE')",[a.id])).rows.every(r=>r.detail_after===null));
+ await db.query("UPDATE amazon_order_snapshots SET detail_after=now()-interval '1 second' WHERE account_id=$1 AND order_id='WAIT-PRICE'",[a.id]);
+ await refreshMissing(a,async url=>{assert.match(url,/WAIT-PRICE/);return ok({order:waiting('WAIT-PRICE','77')});});
+ assert.equal(JSON.parse((await db.query("SELECT payload FROM amazon_order_snapshots WHERE account_id=$1 AND order_id='WAIT-PRICE'",[a.id])).rows[0].payload)[0]._ordersApi.retailUnitPrice.amount,75);
+ const saved=()=>db.query("SELECT data FROM rows WHERE account_id=$1 AND data->>'amazon-order-id'='WAIT-PRICE'",[a.id]);assert.equal(JSON.parse((await saved()).rows[0].data)['item-price'],77);
+ await step(a,async()=>ok({orders:[waiting('WAIT-PRICE',null)]}),now+3300000);assert.equal(JSON.parse((await saved()).rows[0].data)['item-price'],77,'a later incomplete response cannot erase a known waiting price');
+
+});

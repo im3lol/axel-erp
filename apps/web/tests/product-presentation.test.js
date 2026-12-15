@@ -1,0 +1,35 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const dom=new JSDOM('<main></main>',{url:'https://product-presentation.test/#inventory'});
+Object.assign(globalThis,{window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,location:dom.window.location,sessionStorage:dom.window.sessionStorage});
+const {table}=await import('../src/pages/table.js');
+const {state}=await import('../src/core.js');
+const {mountSmartFilter}=await import('../src/components/smart-filter.js');
+const {renderCharts}=await import('../src/components/charts.js');
+const {statusTone,valueLabel,currencyLabel}=await import('../src/components/display-labels.js');
+after(()=>dom.window.close());
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('product dialog groups hidden fields, exposes the actual account, retains zero versus missing and restores focus',async()=>{
+ state.user={id:1,role:'owner'};state.workspace={id:'w',accounts:[{id:'a',name:'Axel'}]};state.account=null;
+ const root=document.querySelector('main');
+ const cols=[{k:'account',label:'الحساب'},{k:'sku',label:'SKU'},{k:'name',label:'المنتج'},{k:'asin',label:'ASIN'},{k:'stock',label:'المخزون',t:'n'},{k:'cost',label:'التكلفة',t:'m'},{k:'costStatus',label:'حالة التكلفة'},{k:'note',label:'ملاحظة'}];
+ globalThis.fetch=async()=>({ok:true,json:async()=>({rows:[{id:1,name:'Product <img src=x onerror=alert(1)>',account:'Axel',sku:'A-123',asin:'B0123',stock:0,cost:null,costStatus:'ناقصة',note:'Keep this field'}],cols,filterMeta:{columns:[],presets:[]},page:1,pageSize:50,total:1,baseTotal:1})});
+ await table(root,'inventory',{entry:false});const button=root.querySelector('[data-details]');button.focus();button.click();const dialog=root.querySelector('dialog');
+ assert.equal(dialog.querySelector('h2').textContent,'Product <img src=x onerror=alert(1)>');assert.equal(dialog.querySelector('img'),null);assert.match(dialog.querySelector('.product-dialog-heading').textContent,/Axel/);
+ assert.deepEqual([...dialog.querySelectorAll('h3')].map(el=>el.textContent),['المخزون','التكلفة والتسعير','معرّفات المنتج','بيانات إضافية']);
+ assert.equal(dialog.querySelectorAll('dt').length,cols.length-2);assert.match(dialog.textContent,/Keep this field/);assert.match(dialog.querySelector('.product-detail-section').textContent,/0/);assert.match(dialog.textContent,/غير متاحة/);assert.ok(dialog.querySelector('bdi[dir="ltr"]'));
+ dialog.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.equal(dialog.open,false);assert.equal(document.activeElement,button);
+});
+test('localized filter options and chart labels retain raw API codes and identifiers',async()=>{
+ const root=document.querySelector('main');let sent;
+ const filter=mountSmartFilter(root,{meta:{columns:[{k:'status',label:'الحالة',kind:'enum',operators:['eq'],options:[{value:'Shipped'},{value:'Unshipped'}]}],presets:[]},name:'orders',key:'display',initial:{q:'',filters:{match:'all',rules:[]}},onChange:async next=>{sent=next;return true;}});
+ assert.equal(root.querySelector('option[value="Shipped"]').textContent,'تم الشحن');const select=root.querySelector('[data-quick-enum]');select.value='Shipped';select.dispatchEvent(new dom.window.Event('change',{bubbles:true}));root.querySelector('[data-apply]').click();await tick();
+ assert.equal(sent.filters.rules[0].value,'Shipped');assert.match(root.querySelector('.filter-chips').textContent,/تم الشحن/);
+ let optionRequest;globalThis.fetch=async url=>{optionRequest=new URL(url,location.origin);return{ok:true,json:async()=>({values:[{value:'Unshipped',count:8}]})};};
+ const optionSearch=root.querySelector('[data-option-search]');optionSearch.value='لم يُشحن';optionSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,300));assert.equal(optionRequest.searchParams.get('optionQ'),'لم يُشحن');assert.ok(root.querySelector('[data-option-list] input[value="Unshipped"]'),'Arabic option search retains the original server code');
+ globalThis.fetch=async()=>({ok:true,json:async()=>({values:[]})});optionSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,300));assert.equal(root.querySelector('[data-option-list] input[value="Unshipped"]'),null,'old initial options must not override current server results');
+ assert.equal(valueLabel('kind','fbastock'),'مخزون Amazon');assert.equal(valueLabel('sku','Shipped'),'Shipped');assert.equal(valueLabel('status','New-Amazon-Status'),'New-Amazon-Status');assert.equal(currencyLabel('EGP'),'ج.م');assert.equal(currencyLabel('USD'),'USD');
+ assert.equal(statusTone('Unshipped'),'neutral');assert.equal(statusTone('Shipped'),'success');assert.equal(statusTone('غير متاحة'),'warning');
+ filter.dispose();const chart={id:'status',title:'الحالة',type:'bar',labels:['Shipped'],datasets:[{label:'طلبات',values:[1]}],drilldown:[{field:'status',op:'eq',value:'Shipped'}]};renderCharts(root,{charts:[chart]});assert.match(root.querySelector('.chart-data').textContent,/تم الشحن/);assert.equal(chart.labels[0],'Shipped');assert.equal(chart.drilldown[0].value,'Shipped');
+});

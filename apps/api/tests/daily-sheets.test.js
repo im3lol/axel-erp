@@ -1,0 +1,30 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+if(!/_test$/.test(process.env.DATABASE_NAME||''))throw Error('Isolated test database required');process.env.KEYS_DIR='/tmp/daily-sheet-test';
+const db=require('../src/database/client'),store=require('../src/repositories/data.repository'),{applySnapshot}=require('../src/services/sheet-products'),daily=require('../src/services/daily-sheets'),model=require('@axel/domain/src/sheet-products');
+test('daily Cairo refresh corrects persisted costs with audit, preserves choices, retries failures and runs once across restarts',async t=>{
+ await require('../src/database/migrate').migrate();t.after(()=>db.close());const [a,b]=(await db.query('SELECT id,name,workspace_id FROM amazon_accounts ORDER BY name')).rows,w=a.workspace_id;
+ for(const [asin,sku,cost]of [['ASIN-A','A',11.5],['ASIN-B','B',10],['ASIN-C','C',55],['ASIN-D','D',7]])await store.insertRow('product',{account:a.name,asin,sku,cost,costKnown:true},w);
+ await store.insertRow('product',{account:b.name,asin:'ASIN-A',sku:'A',cost:99,costKnown:true},w);
+ const order=(account,sku)=>({account,sku,asin:'ASIN-'+sku,'amazon-order-id':'O-'+sku,'purchase-date':'2026-11-01','order-status':'Shipped',quantity:1,'item-price':100});
+ await store.ingest('orders',['A','B','C','D'].map(s=>order(a.name,s)).concat([order(b.name,'A')]),r=>r['amazon-order-id']);
+ await store.ingest('reimbursements',[{account:a.name,sku:'A',asin:'ASIN-A','reimbursement-id':'R1','approval-date':'2026-11-01','quantity-reimbursed-total':1,'quantity-reimbursed-cash':1,'amount-total':100,reason:'Lost_Warehouse'}],r=>r['reimbursement-id']);
+ await store.freezeOrderCosts();
+ await db.query("INSERT INTO product_cost_policies(account_id,workspace_id,asin,mode,country,manual_cost) VALUES($1,$2,'ASIN-B','country','UK',NULL),($1,$2,'ASIN-C','manual','',88)",[a.id,w]);
+ const header=[];for(const[k,v]of Object.entries(model.headers))header[model.columns[k]]=v;
+ const row=(account,asin,sku,country,cost)=>{const r=[];for(const[k,v]of Object.entries({account,asin,sku,country,cost}))r[model.columns[k]]=v;return r;};
+ const values=[header,row(a.name,'ASIN-A','A','US',10),row(a.name,'ASIN-B','B','US',30),row(a.name,'ASIN-B','B','UK',20),row(a.name,'ASIN-C','C','US',50),row(a.name,'ASIN-D','D','US',''),row(b.name,'ASIN-A','A','US',99)];
+ let calls=0;const pull=async()=>{calls++;return applySnapshot(w,{values,sheetId:'test-sheet',tab:'Master sheet 1.0',at:'2026-11-15T21:59:00Z'});};
+ const first=await daily.run(w,pull,{daily:true,now:'2026-11-15T21:59:00Z'});assert.equal(first.result.costRefresh.changedOrders,3);assert.equal(first.result.costRefresh.changedReimbursements,1);assert.equal(first.result.costRefresh.unresolved,1);
+ let d=await store.derived([a.name]);assert.deepEqual(d.orders.map(r=>r.unitCost),[10,20,88,7]);assert.equal(d.reimbursements[0].cost,10);assert.equal((await store.derived([b.name])).orders[0].unitCost,99);
+ const audit=(await db.query('SELECT account,asin,before_value,after_value FROM cost_refresh_history ORDER BY id')).rows;assert.equal(audit.length,4);assert.ok(audit.some(r=>r.asin==='ASIN-A'&&r.before_value==='11.5'&&r.after_value==='10'));
+ const notices=()=>db.query("SELECT count(*) AS n FROM notifications WHERE kind='products'");assert.equal((await notices()).rows[0].n,1);
+ const results=await Promise.all([daily.run(w,pull,{daily:true,now:'2026-11-15T21:59:40Z'}),daily.run(w,pull,{daily:true,now:'2026-11-15T21:59:40Z'})]);assert.ok(results.every(r=>r.skipped));assert.equal(calls,1);
+ // Cairo crosses midnight at 22:00 UTC in November, independently of host TZ.
+ assert.equal(daily.cairoDay('2026-11-15T22:00:01Z'),'2026-11-16');
+ await daily.run(w,pull,{daily:true,now:'2026-11-15T22:00:01Z'});assert.equal(calls,2);assert.equal((await notices()).rows[0].n,2);assert.equal((await db.query('SELECT count(*) n FROM cost_refresh_history')).rows[0].n,4,'unchanged read does not create cost audit noise');
+ const old=(await store.getNotes('order-cost')).get(a.name+'::O-A');
+ await assert.rejects(daily.run(w,async()=>{await store.setNote('order-cost',a.name+'::O-A','999');throw Error('private error');},{daily:true,now:'2026-11-16T22:00:00Z'}),/تعذّر/);
+ assert.equal((await store.getNotes('order-cost')).get(a.name+'::O-A'),old);let state=(await db.query('SELECT * FROM sheet_daily_sync WHERE workspace_id=$1',[w])).rows[0];assert.equal(state.status,'failed');assert.equal(state.last_success,'2026-11-15T22:00:01.000Z');assert.doesNotMatch(state.error,/private/);
+ assert.equal((await daily.run(w,pull,{daily:true,now:'2026-11-16T22:01:00Z'})).skipped,true);await daily.run(w,pull,{daily:true,now:'2026-11-16T22:16:00Z'});assert.equal(calls,3);
+ const before=(await store.getNotes('order-cost'));await assert.rejects(applySnapshot(w,{values:[['bad headers']],sheetId:'test',tab:'bad'}));assert.deepEqual(await store.getNotes('order-cost'),before);
+});

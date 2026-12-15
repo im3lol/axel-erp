@@ -1,0 +1,9 @@
+import{api,esc,fmt,dateTime}from'../core.js';
+import{table}from'./table.js';
+import{scopedHref,filteredHref}from'../components/report-links.js';
+export async function inventoryPage(root){
+ root.innerHTML=`<div class="inventory-actions" aria-label="إجراءات المخزون"><a class="btn btn-sm" href="${esc(scopedHref('reorder'))}">إعادة الطلب</a><a class="btn btn-sm" href="${esc(filteredHref('inventory',[{field:'stock',op:'gt',value:0},{field:'costStatus',op:'eq',value:'ناقصة'}]))}">مخزون بتكلفة ناقصة</a><a class="btn btn-sm" href="${esc(scopedHref('ledger'))}">حركة المخزون</a><div data-inventory-entry></div></div><div data-cost-reference aria-live="polite">جاري قراءة حالة مرجع التكلفة…</div><div data-inventory-grid></div>`;
+ const reference=root.querySelector('[data-cost-reference]');
+ const status=api('/api/sheets/status').then(data=>{if(!reference.isConnected)return;reference.innerHTML=`<details class="inventory-cost-reference ${!data.automatic||!data.snapshotAt?'is-warning':''}"><summary><strong>تكلفة Google Sheets</strong><span>النسخة المحفوظة: <bdi dir="ltr">${data.snapshotAt?esc(dateTime(data.snapshotAt)):'تاريخ غير مسجّل'}</bdi></span><span>${data.automatic?'القراءة التلقائية مفعّلة':'التحديث التلقائي متوقف'}</span><span class="source-expand">التفاصيل</span></summary><div><p>${fmt(data.rows)} صف منتجات مرتبط في هذا النطاق. قد توجد منتجات يدوية أو من مراجع أخرى. نجاح فحص Amazon لا يحدّث هذا المرجع؛ التاريخ أعلاه يخص النسخة المستخدمة للتكلفة.</p><a href="${esc(scopedHref('sheet-costs'))}">مراجعة جدول التكلفة ومصدره ←</a></div></details>`;},()=>{if(reference.isConnected)reference.innerHTML='<p class="alert alert-warning">تعذّر قراءة حالة مرجع التكلفة. <a href="'+esc(scopedHref('sheet-costs'))+'">راجع صفحة المصدر</a>.</p>';});
+ const grid=await table(root.querySelector('[data-inventory-grid]'),'inventory',{entryRoot:root.querySelector('[data-inventory-entry]')});await status;return grid;
+}
