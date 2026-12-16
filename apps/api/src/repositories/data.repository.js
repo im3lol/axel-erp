@@ -241,6 +241,14 @@ async function replaceKind(kind,rows,workspaceId=config.defaultWorkspaceId){
  for(const row of rows)if(identities.get(row.account).workspace_id!==workspaceId)throw Error('A product account does not belong to this workspace');
  await sql.transaction(async()=>{await sql.query('DELETE FROM rows WHERE kind=$1 AND workspace_id=$2',[kind,workspaceId]);for(let i=0;i<rows.length;i+=1000)await bulkRows(rows.slice(i,i+1000).map(row=>({kind,ukey:crypto.randomUUID(),data:row,...identities.get(row.account)})));});invalidate();
 }
+// Replaces the rows of one kind that came from one source (for example a Google Sheet) in one workspace.
+// Rows of the same kind from any other source (for example expenses typed into Axel by hand) are kept.
+async function replaceSourceRows(kind,workspaceId,source,rows){
+ const identities=new Map();for(const row of rows)if(!identities.has(row.account))identities.set(row.account,await accountIdentity(row.account));
+ for(const row of rows){const id=identities.get(row.account);if(!id.account_id||id.workspace_id!==workspaceId)throw Error('حساب لا يتبع مساحة العمل: '+row.account);}
+ await sql.transaction(async()=>{await sql.query("DELETE FROM rows WHERE kind=$1 AND workspace_id=$2 AND data->>'source'=$3",[kind,workspaceId,source]);for(let i=0;i<rows.length;i+=1000)await bulkRows(rows.slice(i,i+1000).map(data=>({kind,ukey:crypto.randomUUID(),data,...identities.get(data.account)})));});
+ invalidate();
+}
 async function replaceKindFor(kind,account,rows){
  const normalize=value=>{const{at,id,ukey,...rest}=value;return JSON.stringify(Object.fromEntries(Object.entries(rest).sort(([a],[b])=>a.localeCompare(b))));};
  const identity=await accountIdentity(account);
@@ -331,4 +339,5 @@ async function dailyBackup(){
  const result=await sql.query("INSERT INTO jobs(type,workspace_id) VALUES('backup',$1) ON CONFLICT DO NOTHING RETURNING id",[config.defaultWorkspaceId]);return result.rows[0]?.id || null;
 }
 module.exports={db:prepared,dir:config.keysDir,derived,ingest,insertRow,patchRow,replaceKind,replaceKindFor,freezeOrderCosts,refreshOrderCosts,orderCostCandidates,applyOrderCosts,getNotes,setNote,notify,refreshSummaries,financialCoverage,dailyBackup,invalidate,parse,accountIdentity,readStale};
+module.exports.replaceSourceRows=replaceSourceRows;
 
