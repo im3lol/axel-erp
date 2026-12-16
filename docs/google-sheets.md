@@ -4,7 +4,7 @@ The sidebar page **جدول تكاليف Google Sheets** (`#sheet-costs`) shows 
 
 Country coverage includes every origin in the master tab, including Germany and Japan (27 and 9 rows respectively in the verified 2026-11-12 snapshot). Country shortcuts include these origins and any additional countries returned by the scoped status endpoint. Germany/Japan have Arabic display and search labels while stored values stay `Germany`/`Japan`. All origins use the evaluated Office Price in EGP; no additional conversion or guessed source-tab currency is applied.
 
-Current cost-matching policy, explicitly confirmed by the owner on 2026-11-12: **ASIN within the Amazon seller account**. Changing SKU does not change the matching key. Multiple rows with the same ASIN and the same known cost are usable; different costs for one ASIN require resolution in the source sheet and appear in the financial quality center. Previously frozen valid order costs are retained. This supersedes the older first-SKU-row cost rule described in historical import notes below.
+Current cost-matching policy, explicitly confirmed by the owner on 2026-11-12: **ASIN within the Amazon seller account**. Changing SKU does not change the matching key. Multiple rows with the same ASIN and the same known cost are usable; different costs for one ASIN require resolution in the source sheet and appear in the financial quality center. Previously frozen valid order costs are retained (see «Order cost rule» below). This supersedes the older first-SKU-row cost rule described in historical import notes below.
 
 Identifier lookup also includes seller SKU/MSKU, FNSKU and the sheet's `sku_sahal` internal code. The account-local alias index uses identifiers from products, inventory, listings, orders, returns, reimbursements, ledger, shipments and removals. These reports contribute identifier associations, never acquisition prices. An explicit ASIN remains authoritative (historical SKUs may be reused). Without ASIN, the available alias sets must have exactly one common ASIN; contradictions or multiple candidates remain unresolved. `identifierBasis` exposes the matching path in report tables. No UPC/EAN/GTIN fields were found in stored reports during this review; no barcode matching is claimed.
 
@@ -14,6 +14,12 @@ On 2026-11-02, a read-only Google Drive connector snapshot refreshed 1,460 produ
 
 This refresh is a **snapshot**, not an unattended connection. At the start of setup on 2026-11-12, the Google service-account private key was absent. An owner can select all workspace accounts, then open **الربط وواجهات API → Google Sheets**, enter the spreadsheet ID/tab and upload the service-account JSON, save, test reading, enable periodic reading, save again, and sync. Keys are stored by the encrypted settings repository. Share the source with the configured service-account email as Viewer. Google reads are read-only; no sheet formulas or permissions are changed by the app.
 
+## Order cost rule (owner decision 2026-12-16)
+
+- **The cost of an order or reimbursement = the product's Office Price (column P, EGP) from the latest sheet read at the moment the order arrives. It never changes afterwards.** The sheet keeps an averaged cost, so later reads change the cost of new orders only.
+- A later sheet read only gives a cost to orders that had none (the product had no cost yet). It never rewrites a frozen cost (`applyOrderCosts` counts those as `kept`). Every first-time cost is recorded in `cost_refresh_history`.
+- A cost of 0 or empty means "cost not entered yet": the line shows تكلفة ناقصة and is never frozen at 0. An explicit manual cost chosen in «تكاليف البلدان» is the only way to set 0.
+- Choosing a country or a manual cost for an ASIN applies to orders that arrive after the choice.
 ## Conflicting costs for one ASIN (owner decision 2026-12-16)
 
 When one ASIN has two or more different costs in the sheet and no country or manual cost was chosen, **the US cost is the default** (cost basis «Office Price · US (الافتراضي عند اختلاف التكلفة)»). If the ASIN has no single US cost, it stays a conflict (تكاليف مختلفة لنفس ASIN) until a country or manual cost is chosen. An explicit choice always wins.
