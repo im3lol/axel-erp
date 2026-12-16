@@ -15,6 +15,12 @@ test('columns are found by name in any order',()=>{
     split:false
   }]);
 });
+test('a monthly totals sheet (Month, Amount) records each month on its 1st, split between accounts; zero rows are skipped',()=>{
+  const rows=m.parse([['Month','Amount'],['1899-12',0],['2026-11',161061.38],['10/2026',100]],{accounts:['Axel','Novena']});
+  assert.deepEqual(rows.map(r=>[r.account,r.date,r.amount,r.split,r.description]),[
+    ['Axel','2026-11-01',80530.69,true,'مصاريف يدوية شهر 2026-11'],['Novena','2026-11-01',80530.69,true,'مصاريف يدوية شهر 2026-11'],
+    ['Axel','2026-10-01',50,true,'مصاريف يدوية شهر 2026-10'],['Novena','2026-10-01',50,true,'مصاريف يدوية شهر 2026-10']]);
+});
 
 test('a row without an account is split equally in cents',()=>{
   const values=[['Date','Amount','Account'],['2026-11-10',161061.38,'']];
