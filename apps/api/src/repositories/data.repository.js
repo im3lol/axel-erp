@@ -307,11 +307,12 @@ async function applyOrderCosts(workspaceId,{candidates,unresolved},source){
   await sql.query("SELECT pg_advisory_xact_lock(hashtext('product-cost-reference'))");
   // Compared with the stored costs at write time, so a cost frozen meanwhile is counted correctly.
   const previous=new Map((await sql.query("SELECT ukey,value FROM notes WHERE kind='order-cost'")).rows.map(r=>[r.ukey,+r.value]));
-  const records=[],stats={changedOrders:0,changedReimbursements:0,initialized:0,unchanged:0,unresolved};
+  const records=[],stats={changedOrders:0,changedReimbursements:0,initialized:0,unchanged:0,kept:0,unresolved};
   for(const c of candidates){
    const before=previous.get(c.ukey);
-   if(before!==undefined&&Math.abs(before-c.value)<1e-9){stats.unchanged++;continue;}
-   if(before===undefined)stats.initialized++;else stats[c.kind==='orders'?'changedOrders':'changedReimbursements']++;
+    // A cost frozen on an order is final: a new sheet read never changes it, it only fills orders that have none yet.
+    if(before!==undefined){if(Math.abs(before-c.value)<1e-9)stats.unchanged++;else stats.kept++;continue;}
+    stats.initialized++;
    records.push({ukey:c.ukey,account:c.account,kind:c.kind,asin:c.asin,before:before===undefined?null:String(before),value:String(c.value),source:{...source,policy:c.policy,basis:c.basis}});
   }
   if(records.length){

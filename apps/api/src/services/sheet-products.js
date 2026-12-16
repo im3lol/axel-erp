@@ -33,7 +33,7 @@ async function applySnapshot(workspaceId,snapshot){
   meta.costRefresh=await store.applyOrderCosts(workspaceId,costs,{sheetId:snapshot.sheetId,tab:snapshot.tab,at,trigger:'Google Sheets refresh'});
   meta.basis='Current selected ASIN cost refreshed from Office Price (P), EGP; manual/country selections preserved; prior values audited';
   await store.setNote('product-source',workspaceId,JSON.stringify(meta));
-  await store.notify('','products','تم تحديث تكلفة الشيت: '+meta.costRefresh.changedOrders+' بند طلب و'+meta.costRefresh.changedReimbursements+' تعويض تغيّرت تكلفتهم',{count:parsed.length,resolved,missingCosts:meta.missingCosts,duplicates,...meta.costRefresh,at,timeZone:'Africa/Cairo'},workspaceId);
+  await store.notify('','products','تم تحديث تكلفة الشيت: '+meta.costRefresh.initialized+' بند اتثبتت تكلفته لأول مرة',{count:parsed.length,resolved,missingCosts:meta.missingCosts,duplicates,...meta.costRefresh,at,timeZone:'Africa/Cairo'},workspaceId);
  });
  await store.refreshSummaries();return meta;
 }
