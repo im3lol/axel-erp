@@ -2,7 +2,7 @@ const {parseDate}=require('./logic');
 const SOURCE='Google Sheets manual';
 // Header names accepted for each column (compared lower-case, trimmed, inner spaces collapsed).
 const HEADERS={
-  date:['date','التاريخ'],
+  date:['date','التاريخ','month','الشهر'],
   amount:['amount','المبلغ','القيمة'],
   account:['account','acount','الحساب'],
   description:['description','item','note','notes','details','البيان','الوصف','ملاحظات']
@@ -34,6 +34,15 @@ function amountOf(value){
   const num=Number(cleaned);
   return Number.isFinite(num)?num:null;
 }
+// A month cell ("2026-11", "2026/11" or "11/2026") is the month's total: it is recorded on the 1st of that month.
+function dateOf(value){
+  const s=String(value??'').trim();
+  let m=/^(\d{4})[-\/](\d{1,2})$/.exec(s);
+  if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-01';
+  m=/^(\d{1,2})[-\/](\d{4})$/.exec(s);
+  if(m)return m[2]+'-'+m[1].padStart(2,'0')+'-01';
+  return parseDate(value);
+}
 
 function parse(values,{accounts}){
   if(!Array.isArray(accounts)||!accounts.length) throw new Error('Accounts array required');
@@ -50,14 +59,16 @@ function parse(values,{accounts}){
        (amountCell===undefined||amountCell===null||String(amountCell).trim()==='')){
       continue;
     }
-    const date=parseDate(dateCell);
+    const date=dateOf(dateCell);
     const amount=amountOf(amountCell);
     if(date===null||amount===null){
       badRows.push(i+1);
       continue;
     }
+    // A zero amount carries no money (the sheet has such filler rows).
+    if(amount===0)continue;
     const accountCell=cols.account>=0?String(row[cols.account]??'').trim():'';
-    const description=cols.description>=0?String(row[cols.description]??'').trim().slice(0,2000):'';
+    const description=(cols.description>=0?String(row[cols.description]??'').trim().slice(0,2000):'')||(/^\d{4}-\d{2}-01$/.test(date)&&/^\s*\d{1,4}[-\/]\d{1,4}\s*$/.test(String(dateCell))?'مصاريف يدوية شهر '+date.slice(0,7):'');
     if(accountCell){
       const matched=accounts.find(a=>a.toLowerCase()===accountCell.toLowerCase());
       if(!matched){
