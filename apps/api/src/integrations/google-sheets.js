@@ -103,7 +103,7 @@ async function syncProducts(workspaceId=require('../config').defaultWorkspaceId,
   return applySnapshot(workspaceId,{values,sheetId:config.sheetId,tab:config.tab,at:new Date().toISOString(),mode:'service-account'});
  },options);
  if(outcome.skipped)return 'قراءة اليوم تمت بالفعل أو توجد إعادة محاولة مجدولة';
- const result=outcome.result;return 'تم تحديث '+result.rows+' منتج وتكاليفه من الشيت حسب ASIN · تصحيح تكلفة '+result.costRefresh.changedOrders+' بند طلب'+(result.conflictingAsins?' · '+result.conflictingAsins+' ASIN بتكاليف متعارضة تحتاج مراجعة':'');
+ const result=outcome.result;return 'تم تحديث '+result.rows+' منتج وتكاليفه من الشيت حسب ASIN · تثبيت تكلفة '+result.costRefresh.initialized+' بند جديد (التكلفة المثبتة على الطلبات السابقة لا تتغير)'+(result.conflictingAsins?' · '+result.conflictingAsins+' ASIN بتكاليف متعارضة تحتاج مراجعة':'');
 }
 module.exports = {
   syncProducts,
