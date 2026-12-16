@@ -149,7 +149,7 @@ function buildAccount(s, today = new Date().toISOString().slice(0, 10)) {
     const classification=classifyOrder(o),{status,cancelled}=classification;
     // the cost frozen when the order came in wins over the product's current cost (store.orderCosts)
     const candidate = s.orderCosts && s.orderCosts.get(o.ukey);
-    const frozen = Number.isFinite(candidate)&&candidate>=0?candidate:undefined;
+    const frozen = Number.isFinite(candidate)&&candidate>0?candidate:undefined;
     const unitCost = frozen !== undefined ? frozen : (p ? p.cost : 0);                // AG
     const row = {
       id: o.id, ukey: o.ukey, costFrozen: frozen !== undefined, productFound: frozen !== undefined || !!p && p.costKnown !== false,costReason:frozen!==undefined?'':p.costReason,costMatchBasis:p.costBasis,identifierBasis:p.identifierBasis,orderId, merchantOrderId:T(o['merchant-order-id']), date: parseDate(o['purchase-date']), ...classification, sku, asin:p.asin||asin,fnsku:T(o.fnsku),name: T(o['product-name']),
@@ -176,7 +176,7 @@ function buildAccount(s, today = new Date().toISOString().slice(0, 10)) {
     const qty = isFinite(total) ? total : N(r['quantity-reimbursed-cash']) + N(r['quantity-reimbursed-inventory']);
     const cashQty=Number.isFinite(V(r['quantity-reimbursed-cash']))?N(r['quantity-reimbursed-cash']):Math.max(0,qty-N(r['quantity-reimbursed-inventory']));
     const candidateR = s.orderCosts && s.orderCosts.get('reimb|' + r.ukey);
-    const frozenR = Number.isFinite(candidateR)&&candidateR>=0?candidateR:undefined;
+    const frozenR = Number.isFinite(candidateR)&&candidateR>0?candidateR:undefined;
     const cost = frozenR !== undefined ? frozenR : (p ? p.cost : 0);
     reimbursements.push({
       id: r.id, ukey: r.ukey, costFrozen: frozenR !== undefined, productFound: frozenR !== undefined || !!p && p.costKnown !== false,costReason:frozenR!==undefined?'':p.costReason,identifierBasis:p.identifierBasis,date: parseDate(approval), reimbursementId: T(r['reimbursement-id']), caseId: T(r['case-id']), orderId, reason, sku, fnsku, asin:p.asin||asin,

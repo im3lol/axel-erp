@@ -255,8 +255,8 @@ async function freezeOrderCosts({accounts=null,asin=null}={}){
  return sql.transaction(async()=>{
  await sql.query("SELECT pg_advisory_xact_lock(hashtext('product-cost-reference'))");invalidate();
  const d=await derived(accounts);const records=[];
- for(const row of d.orders)if((!asin||row.asin===asin)&&!row.costFrozen&&row.productFound)records.push({ukey:row.ukey,value:String(row.unitCost)});
- for(const row of d.reimbursements)if((!asin||row.asin===asin)&&!row.costFrozen&&row.productFound)records.push({ukey:'reimb|'+row.ukey,value:String(row.cost)});
+ for(const row of d.orders)if((!asin||row.asin===asin)&&!row.costFrozen&&row.productFound&&row.unitCost>0)records.push({ukey:row.ukey,value:String(row.unitCost)});
+ for(const row of d.reimbursements)if((!asin||row.asin===asin)&&!row.costFrozen&&row.productFound&&row.cost>0)records.push({ukey:'reimb|'+row.ukey,value:String(row.cost)});
  if(records.length)await sql.query("INSERT INTO notes(kind,ukey,value) SELECT 'order-cost',r.ukey,r.value FROM jsonb_to_recordset($1::jsonb) AS r(ukey text,value text) ON CONFLICT DO NOTHING",[JSON.stringify(records)]);
  if(records.length)invalidate();return records.length;
  });
@@ -288,7 +288,7 @@ async function orderCostCandidates(workspaceId,products=null){
  const current=logic.build(source),candidates=[];let unresolved=0;
  for(const [kind,rows,field,prefix]of [['orders',current.orders,'unitCost',''],['reimbursements',current.reimbursements,'cost','reimb|']])for(const row of rows){
   const value=row[field];
-  if(!row.productFound||!Number.isFinite(value)||value<0){unresolved++;continue;}
+  if(!row.productFound||!Number.isFinite(value)||value<=0){unresolved++;continue;}
   const policy=loaded.costPolicies.find(p=>p.account===row.account&&p.asin===row.asin);
   candidates.push({ukey:prefix+row.ukey,account:row.account,kind,asin:row.asin||'',value,policy:policy||{mode:'auto'},basis:row.costMatchBasis||'Selected current ASIN cost'});
  }

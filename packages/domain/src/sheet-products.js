@@ -16,7 +16,7 @@ function parse(values,{sheetId,tab,at=new Date().toISOString(),mode='service-acc
  values.slice(1).forEach((row,index)=>{
   if(!row||(!trim(row[columns.sku])&&!trim(row[columns.fnsku])&&!trim(row[columns.asin])))return;
   const p={};for(const[field,column]of Object.entries(columns))p[field]=numericFields.has(field)?number(row[column]):trim(row[column]);
-  p.costKnown=p.cost!==null&&p.cost>=0;if(!p.costKnown)p.cost=null;
+  p.costKnown=p.cost!==null&&p.cost>0;if(!p.costKnown)p.cost=null;
   const origin=sheetId===KNOWN_SHEET?origins[p.country]:null;
   Object.assign(p,{foreignCurrency:origin?.currency||'',originTab:origin?.tab||tab,sourceSheetId:sheetId,sourceTab:tab,sourceRow:index+2,costSource:'Google Sheets',costCapturedAt:at,sourceMode:mode});products.push(p);
  });
