@@ -20,6 +20,9 @@ This refresh is a **snapshot**, not an unattended connection. At the start of se
 - A later sheet read only gives a cost to orders that had none (the product had no cost yet). It never rewrites a frozen cost (`applyOrderCosts` counts those as `kept`). Every first-time cost is recorded in `cost_refresh_history`.
 - A cost of 0 or empty means "cost not entered yet": the line shows تكلفة ناقصة and is never frozen at 0. An explicit manual cost chosen in «تكاليف البلدان» is the only way to set 0.
 - Choosing a country or a manual cost for an ASIN applies to orders that arrive after the choice.
+## Conflicting costs for one ASIN (owner decision 2026-12-16)
+
+When one ASIN has two or more different costs in the sheet and no country or manual cost was chosen, **the US cost is the default** (cost basis «Office Price · US (الافتراضي عند اختلاف التكلفة)»). If the ASIN has no single US cost, it stays a conflict (تكاليف مختلفة لنفس ASIN) until a country or manual cost is chosen. An explicit choice always wins.
 
 ## Unified integration settings (2026-11-12)
 

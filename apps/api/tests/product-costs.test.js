@@ -13,14 +13,14 @@ test('country and manual selection persist with history, scope, stale guards and
  await put(a,'US',10);await put(a,'UK',20);await put(b,'US',99);
  const order=id=>({account:a.name,asin,sku:'USSKU','amazon-order-id':id,'purchase-date':'2026-11-01','order-status':'Shipped',quantity:2,'item-price':100});
  await store.ingest('orders',[order('OLD')],r=>r['amazon-order-id']);
- let data=await call(path);assert.equal(data.offers.length,2);assert.equal(data.effective.cost,null);
+ let data=await call(path);assert.equal(data.offers.length,2);assert.equal(data.effective.cost,10,'two costs and no choice: US is the default');
  const save=(patch={},expected=200)=>call(path,{mode:'country',country:'UK',version:data.selection.version,sourceRevision:data.sourceRevision,...patch},expected);
  for(const manualCost of ['',-1,'NaN','1.1234567','1e2'])await save({mode:'manual',manualCost},400);
  await save({country:'Japan'},400);
  data=await save();assert.equal(data.effective.cost,20);assert.equal(data.history.length,1);
  const stale={mode:'manual',manualCost:2,version:0,sourceRevision:data.sourceRevision};const conflict=await call(path,stale,409);assert.match(conflict.error,/تغيّر/);
  data=await save({mode:'manual',manualCost:'0',manualNote:'Approved zero'});assert.equal(data.effective.cost,0);
- const old=(await store.derived([a.name])).orders[0];assert.equal(old.unitCost,20);assert.equal(old.costFrozen,true);
+ const old=(await store.derived([a.name])).orders[0];assert.equal(old.unitCost,10,'the old order kept the US default cost it had when the choice changed');assert.equal(old.costFrozen,true);
  assert.equal((await call('/api/product-costs/'+asin+'?workspace='+ws.id+'&account='+b.id)).effective.cost,99);
  await store.ingest('orders',[order('NEW')],r=>r['amazon-order-id']);assert.equal((await store.derived([a.name])).orders.find(r=>r.orderId==='NEW').unitCost,0);
  await store.replaceKindFor('product',a.name,[{account:a.name,asin,sku:'USNEW',country:'US',cost:55,costKnown:true,costSource:'Google Sheets test'}]);
