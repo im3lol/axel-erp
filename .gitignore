@@ -15,15 +15,17 @@ amazon-app/secrets/*
 legacy/sqlite-v1/secrets/*
 *.download
 !amazon-app/secrets/README.md
-!**/.env.example
 *.keys.json
 .env
 .env.*
+!**/.env.example
 node_modules/
 storage/
 apps/web/dist/
 .claude/
-reports/
+# Only the generated reports folder at the project root (not apps/api/src/modules/reports).
+/reports/
+legacy/sqlite-v1/reports/
 
 # USB transfer package: holds the encryption key, DB password and Google key.
 AXEL-ERP-Transfer/
