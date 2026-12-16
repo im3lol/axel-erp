@@ -24,6 +24,7 @@ x-runtime: &runtime
     ORDERS_API_ENABLED: "${ORDERS_API_ENABLED:-1}"
     AUTO_SYNC: "${AUTO_SYNC:-1}"
     DATA_FROM: "${DATA_FROM:-2026-01-01}"
+    MANUAL_EXPENSES_SHEET_ID: "${MANUAL_EXPENSES_SHEET_ID:-}"
     TZ: Africa/Cairo
   volumes:
     - app_keys:/var/lib/axel/keys

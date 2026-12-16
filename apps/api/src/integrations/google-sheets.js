@@ -92,6 +92,24 @@ async function readProducts(headerOnly = false,workspaceId,options={}) {
   productModel.validate(rows);
   return rows;
 }
+// The owner's manual-expenses sheet (env MANUAL_EXPENSES_SHEET_ID, first tab, row 1 = headers). null when not set.
+async function readManualExpenses(workspaceId) {
+  const sheetId = String(process.env.MANUAL_EXPENSES_SHEET_ID || '').trim();
+  if (!sheetId) return null;
+  const { token, email } = await accessToken(workspaceId, { allowDisabled: true });
+  const get = async url => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(30000), headers: { Authorization: 'Bearer ' + token } });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 403 || res.status === 404) throw new Error(`شيت المصاريف اليدوية: لا أستطيع فتحه. شاركه مع ${email} (عرض فقط)`);
+    if (!res.ok) throw new Error(`شيت المصاريف اليدوية: ${res.status} ${body.error && body.error.message || ''}`);
+    return body;
+  };
+  const meta = await get(`${API}/v4/spreadsheets/${sheetId}?fields=sheets.properties.title`);
+  const tab = meta.sheets && meta.sheets[0] && meta.sheets[0].properties.title;
+  if (!tab) throw new Error('شيت المصاريف اليدوية: لا يوجد تاب');
+  const body = await get(`${API}/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A:Z`)}?valueRenderOption=UNFORMATTED_VALUE`);
+  return body.values || [];
+}
 async function testConnection(workspaceId) {
   await readProducts(true,workspaceId,{allowDisabled:true});
   return 'تم التحقق من قراءة الشيت وتوافق الأعمدة';
@@ -102,13 +120,19 @@ async function syncProducts(workspaceId=require('../config').defaultWorkspaceId,
   const values=await readProducts(false,workspaceId);
   return applySnapshot(workspaceId,{values,sheetId:config.sheetId,tab:config.tab,at:new Date().toISOString(),mode:'service-account'});
  },options);
- if(outcome.skipped)return 'قراءة اليوم تمت بالفعل أو توجد إعادة محاولة مجدولة';
- const result=outcome.result;return 'تم تحديث '+result.rows+' منتج وتكاليفه من الشيت حسب ASIN · تصحيح تكلفة '+result.costRefresh.changedOrders+' بند طلب'+(result.conflictingAsins?' · '+result.conflictingAsins+' ASIN بتكاليف متعارضة تحتاج مراجعة':'');
+ // Manual expenses are read on every sync, even when today's product read already ran; a failure there never
+ // blocks the product costs, it is reported in the message.
+ let manual='';
+ try{const m=await require('../services/manual-expenses').syncManualExpenses(workspaceId);if(m)manual=' · المصاريف اليدوية من الشيت: '+m.lines+' سطر بإجمالي '+m.total.toFixed(2)+' ج.م';}
+ catch(error){manual=' · '+error.message;}
+ if(outcome.skipped)return 'قراءة اليوم تمت بالفعل أو توجد إعادة محاولة مجدولة'+manual;
+ const result=outcome.result;return 'تم تحديث '+result.rows+' منتج وتكاليفه من الشيت حسب ASIN · تصحيح تكلفة '+result.costRefresh.changedOrders+' بند طلب'+(result.conflictingAsins?' · '+result.conflictingAsins+' ASIN بتكاليف متعارضة تحتاج مراجعة':'')+manual;
 }
 module.exports = {
   syncProducts,
   connected,
   connection,
   testConnection,
+  readManualExpenses,
   KEY_FILE
 };
