@@ -14,6 +14,10 @@ On 2026-11-02, a read-only Google Drive connector snapshot refreshed 1,460 produ
 
 This refresh is a **snapshot**, not an unattended connection. At the start of setup on 2026-11-12, the Google service-account private key was absent. An owner can select all workspace accounts, then open **الربط وواجهات API → Google Sheets**, enter the spreadsheet ID/tab and upload the service-account JSON, save, test reading, enable periodic reading, save again, and sync. Keys are stored by the encrypted settings repository. Share the source with the configured service-account email as Viewer. Google reads are read-only; no sheet formulas or permissions are changed by the app.
 
+## Conflicting costs for one ASIN (owner decision 2026-12-16)
+
+When one ASIN has two or more different costs in the sheet and no country or manual cost was chosen, **the US cost is the default** (cost basis «Office Price · US (الافتراضي عند اختلاف التكلفة)»). If the ASIN has no single US cost, it stays a conflict (تكاليف مختلفة لنفس ASIN) until a country or manual cost is chosen. An explicit choice always wins.
+
 ## Unified integration settings (2026-11-12)
 
 `#integrations?section=google` contains Google Sheets, Amazon accounts, Amazon events and backup tabs. Forms stay mounted across tab switches; saving Google does not reset an Amazon draft. The old `#amazon-events` route opens the events tab, with one sidebar entry for integrations.
