@@ -56,3 +56,11 @@ test('order economics uses Finances API until the settlement arrives, then the s
  assert.equal(withRefund.refund.provisional,true);assert.equal(withRefund.refund.refunded,-500);assert.equal(withRefund.refund.net,-410);assert.equal(withRefund.refund.estimated,false);
  assert.equal(withRefund.finalNet,180);
 });
+
+test('ShippingHB (Easy Ship holdback) is an FBA fee, as the settlement files it; commission stays a selling fee',()=>{
+ const {toTransactionRows}=require('../src/finances-api');
+ const tx=shipment({totalAmount:egp(846.5),breakdowns:[{breakdownType:'Sales',breakdownAmount:egp(1000),breakdowns:[{breakdownType:'Principal',breakdownAmount:egp(1000)}]},
+  {breakdownType:'Expenses',breakdownAmount:egp(-153.5),breakdowns:[{breakdownType:'AmazonFees',breakdownAmount:egp(-153.5),breakdowns:[{breakdownType:'Commission',breakdownAmount:egp(-150)},{breakdownType:'ShippingHB',breakdownAmount:egp(-3.5),breakdowns:[{breakdownType:'Base',breakdownAmount:egp(-3.07)},{breakdownType:'Tax',breakdownAmount:egp(-0.43)}]}]}]}]});
+ const [row]=toTransactionRows(tx);
+ assert.equal(Number(row['selling fees']),-150);assert.equal(Number(row['fba fees']),-3.5);assert.equal(Number(row.total),846.5);
+});

@@ -422,12 +422,12 @@ function buildAccount(s, today = new Date().toISOString().slice(0, 10)) {
   const warehouseClaims=claims.warehouseClaims(ledger,reimbursements,inv);
   expenses.push(...expectedOrderFees(orders,expenses,s.financeCoverage));
 
-  return { costPolicies:s.costPolicies||[],ledger, amazonOnly, inventory: inv, shipments, orders, reimbursements, returns, losses, disposals, warehouseClaims, expenses, refunds, deductions, removals, payments };
+  return { costPolicies:s.costPolicies||[],financeReconcile:s.financeReconcile||[],ledger, amazonOnly, inventory: inv, shipments, orders, reimbursements, returns, losses, disposals, warehouseClaims, expenses, refunds, deductions, removals, payments };
 }
 
 // Calculate each seller independently: identical SKUs/ASINs must never join across accounts.
 function build(s, today = new Date().toISOString().slice(0,10)) {
-  const kinds=['products','shipments','manual','orders','returns','transactions','reimbursements','removals','fbastock','listing','ledger','costPolicies'];
+  const kinds=['products','shipments','manual','orders','returns','transactions','reimbursements','removals','fbastock','listing','ledger','costPolicies','financeReconcile'];
   const source=Object.fromEntries(kinds.map(k=>[k,s[k] || []]));
   const ownership=new Map();
   for(const p of source.products) { const sku=T(p.sku); if(!ownership.has(sku))ownership.set(sku,new Set()); if(p.account)ownership.get(sku).add(T(p.account)); }

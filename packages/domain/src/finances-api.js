@@ -100,8 +100,9 @@ function column(path){
  const names=path.map(compact).join('>');
  if(/promo/i.test(names))return 'promotional rebates';
  if(/amazonfees|fees|chargeback|commission|referral|closing|^tax$/i.test(names)){
-  // Amazon's payments report puts the Easy Ship holdback (ShippingHB) under selling fees, with the commission.
-  if(/commission|referral|shippinghb/i.test(names))return 'selling fees';
+  // ShippingHB (Easy Ship holdback) goes under fba fees, as the settlement import files it (owner decision 2026-12-16:
+  // the settlement is final, so both sources must classify a fee the same way).
+  if(/commission|referral/i.test(names))return 'selling fees';
   if(/fba|fulfil|chargeback|shippinghb|cod/i.test(names))return 'fba fees';
   return 'other transaction fees';
  }

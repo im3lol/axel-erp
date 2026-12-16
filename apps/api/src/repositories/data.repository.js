@@ -81,6 +81,9 @@ async function loadStore(){
   if(t.type==='SAFE-T Reimbursement')t.type='SAFE-T reimbursement';
   if(t.type==='Service Fee'&&!(Number(t.other)||0)){const tax=finance.serviceTax.get(serviceTaxKey(t.account,t['date/time'],t.total));if(tax){t.other=String(tax);t['other transaction fees']=String(Math.round(((Number(t['other transaction fees'])||0)-tax)*100)/100);}}
  }
+ // Per account: how the Finances API lines of imported settlements agree with those settlements.
+ const {reconcile}=require('@axel/domain/src/finance-reconcile'),settled=store.transactions.filter(t=>t.source==='settlement');
+ store.financeReconcile=[...new Set(finance.settledApi.map(r=>r.account))].map(account=>{const mine=x=>x.account===account;return {account,...reconcile(finance.settledApi.filter(mine),settled.filter(mine))};});
  store.transactions.push(...finance.rows);store.fbaDetail=finance.fbaDetail;
  store.financeCoverage=await financeCoverageByAccount();
  return store;
@@ -125,13 +128,17 @@ async function financeEntries(){
 async function financeTransactionRows(imported){
  const byAccount=new Map();
  for(const r of await financeEntries()){if(!byAccount.has(r.account_id))byAccount.set(r.account_id,{name:r.name,entries:[]});byAccount.get(r.account_id).entries.push(r.entry);}
- const rows=[],fbaDetail=new Map(),serviceTax=new Map(),n=v=>Number(v)||0;
+ const rows=[],fbaDetail=new Map(),serviceTax=new Map(),settledApi=[],n=v=>Number(v)||0;
  for(const[accountId,{name,entries}]of byAccount){
   // When Amazon first recorded each line: a released record points to the deferred one it replaces, and Amazon's
   // payments report dates the line at that first recording.
   const postedById=new Map(entries.filter(e=>e.rec).map(e=>[e.rec.transactionId,e.rec.postedAt]));
   const firstPosted=rec=>[rec.postedAt,...(rec.releaseOf||[]).map(id=>postedById.get(id))].filter(Boolean).sort()[0]||rec.postedAt;
   let i=0;for(const e of unsettledKept(entries,imported.get(accountId)||new Set())){const at=firstPosted(e.rec);for(const row of e.rows){rows.push({...row,account:name,_amazonAt:at,id:'fin:'+row._financeId+':'+i,ukey:'fin:'+row._financeId+':'+i});i++;}}
+  // Released Finances API lines whose settlement is imported: dropped from the calculations (the settlement is final),
+  // kept here only to check them against that settlement (see finance-reconcile).
+  const importedHere=imported.get(accountId)||new Set(),latest=new Set(current(entries.filter(e=>e.rec).map(e=>e.rec)).map(r=>r.transactionId));
+  for(const e of entries)if(e.rec&&latest.has(e.rec.transactionId)&&e.rec.status!=='DEFERRED'&&e.rec.settlementId&&importedHere.has(e.rec.settlementId))for(const row of e.rows)settledApi.push({...row,account:name});
   // Pick & Pack / shipping / COD parts of every current order line, settled or not (see logic fbaSplit), and the date
   // Amazon first recorded the line (its payments report dates a line there, even when the money is released later).
   const valid=entries.filter(e=>e.rec),keep=new Set(current(valid.map(e=>e.rec)).map(r=>r.transactionId)),key=row=>name+'|'+row.type.toLowerCase()+'|'+row['order id']+'|'+(row.sku||'');
@@ -143,7 +150,7 @@ async function financeTransactionRows(imported){
   // charge has only the total, and Amazon's report shows the VAT apart (see serviceTaxKey in loadStore).
   for(const e of valid)for(const row of e.rows)if(row.type==='Service Fee'&&n(row.other))serviceTax.set(serviceTaxKey(name,row['date/time'],row.total),n(row.other));
  }
- return {rows,fbaDetail,serviceTax};
+ return {rows,fbaDetail,serviceTax,settledApi};
 }
 const serviceTaxKey=(account,at,total)=>{const ms=Date.parse(String(at||''));return account+'|'+(Number.isFinite(ms)?new Date(ms).toISOString().slice(0,19):'')+'|'+(Math.round((Number(total)||0)*100)/100);};
 // Only record lists are filtered by account; orderCosts (Map) and financeCoverage (by name) pass through.
