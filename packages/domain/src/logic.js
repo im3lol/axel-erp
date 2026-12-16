@@ -352,8 +352,8 @@ function buildAccount(s, today = new Date().toISOString().slice(0, 10)) {
     }
     const selling = N(t['selling fees']), fba = N(t['fba fees']), otherFee = N(t['other transaction fees']), other = N(t.other);
     const type = T(t.type), desc = T(t.description), sku = T(t.sku);
-    // A settlement dates an order's fees on the day they were released, about a week after the sale. Keep them with the
-    // sale, as the hand report does, so a period's fees belong to that period's orders.
+    // `date` (the sale date for an order line) still dates the refund deduction below. The expense line itself is dated
+    // the day Amazon recorded it, in Cairo time, as Amazon's payments report does (owner decision 2026-12-16).
     const sale = (t.source === 'settlement' || t.source === 'finances') && type.toLowerCase() === 'order' && lineBySku.get(T(t['order id']) + '|' + sku);
     const date = (sale && sale.date) || parseDate(t['date/time']);
     if (!date) continue;
@@ -374,7 +374,7 @@ function buildAccount(s, today = new Date().toISOString().slice(0, 10)) {
     // Each fee type as a cost (positive), so a report can show commission and Pick & Pack apart; amount stays the total.
     const split = fbaSplit(t, fba);
     const fees = /adjustment/.test(tt) && /reimbursement/.test(dd) ? null : { commission: -selling, fba: -fba, pickPack: split ? -split.pick : null, shipping: split ? -split.ship : null, cod: split ? -split.cod : null, otherFee: -otherFee, other: -other };
-    expenses.push({ id: t.id, date, account, type, status: T(t['transaction status']), category, description: desc, amount, orderId: T(t['order id']), sku, fees });
+    expenses.push({ id: t.id, date: cairoDate(amazonTime(t)) || date, saleDate: date, account, type, status: T(t['transaction status']), category, description: desc, amount, orderId: T(t['order id']), sku, fees });
   }
 
   // ---------- Sales deductions ----------

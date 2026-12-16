@@ -11,7 +11,7 @@ test('payment lines are dated when Amazon first recorded them, and deferred line
  assert.equal(settledLine.amazonAt,'2026-10-31T22:13:00.000Z','Amazon dates the line at its first recording, not at the settlement release (8 Nov)');
  assert.equal(settledLine.amazonDate,'2026-11-01','Amazon selects the period by Cairo days: 31 Oct 22:13 UTC is 1 Nov in Cairo');assert.equal(settledLine.released,true);
  assert.equal(deferredLine.released,false,'still deferred: listed with its status, as in Amazon\'s report');
- const expense=d.expenses.find(e=>e.orderId==='402-2621279-9958752');assert.equal(expense.date,'2026-10-30','the profit report keeps fees with the sale date');
+ const expense=d.expenses.find(e=>e.orderId==='402-2621279-9958752');assert.equal(expense.date,'2026-11-01','the profit report dates fees the day Amazon recorded them (Cairo)');assert.equal(expense.saleDate,'2026-10-30');
 });
 test('a later shipment released in a settlement not imported yet is kept next to the settled first shipment',()=>{
  const order={account:'Novena',sku:'T7',asin:'A7',ukey:'o','amazon-order-id':'406-9253189-5453965','purchase-date':'2026-10-30','order-status':'Shipped','item-status':'Shipped',quantity:3,'item-price':7497};
