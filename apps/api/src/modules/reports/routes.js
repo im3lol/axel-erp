@@ -117,10 +117,10 @@ async function buildOverview(req,d,from,to){
   const goods=logic.goods(d,from,to);
   const metric=name=>goods.find(r=>r.metric===name)?.total??0;
   const data={from,to,accounts:req.scope.accounts,metrics:{unitsSold:metric('Units Sold'),stock:metric('Stock Now'),shipments:metric('Units Sent to Amazon'),inbound:metric('Units on the Way to Amazon'),returns:metric('Units Returned'),stockValue:knownStockValue(d.inventory)},stockMissingCost:d.inventory.filter(i=>!i.duplicate&&i.stock>0&&i.costKnown===false).length,lowStock:d.inventory.filter(i=>i.stock<=1&&i.asin).length,openClaims:d.returns.filter(r=>r.claim&&r.claimStatus!=='Reimbursed').length,stockStates:require('./business').stock(d.inventory),claims:require('@axel/domain/src/claims').claimsSummary(d),missingCosts:d.orders.filter(o=>isSale(o)&&!o.productFound&&o.date>=from&&o.date<=to).length};
-  if(req.user.canDashboard){const profit=await report(req.scope,'profit',from,to);for(const [key,name] of [['sales','Gross Sales'],['netSales','Net Sales'],['profit','Net Profit']])data.metrics[key]=profit.rows.find(r=>r.metric===name)?.total??null;data.fees=profit.fees;data.missingSales=profit.missingSales;
+  if(req.user.canDashboard){const profit=await report(req.scope,'profit',from,to);data.profitLines=require('./pnl').pnlLines(profit,[]);for(const [key,name] of [['sales','Gross Sales'],['netSales','Net Sales'],['profit','Net Profit']])data.metrics[key]=profit.rows.find(r=>r.metric===name)?.total??null;data.fees=profit.fees;data.missingSales=profit.missingSales;
    const breakdown=require('./breakdown'),parts=breakdown.contributions(d,breakdown.plans['Net Profit'],from,to);
    data.financial={knownContribution:parts.reduce((n,r)=>n+(r.contribution??0),0),missingContributions:parts.filter(r=>r.contribution===null).length,lifecycleIssues:profit.lifecycleIssues.length,reasons:[...new Set(profit.lifecycleIssues.map(r=>r.reason))]};}
-  data.period=periodSummary(d,from,to,req.user.canDashboard);
+  data.period=periodSummary(d,from,to,req.user.canDashboard);if(data.period&&data.profitLines)data.period.profitLines=data.profitLines;
   return data;
  }
 }

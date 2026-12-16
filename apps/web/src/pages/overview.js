@@ -25,13 +25,16 @@ function periodSummary(p,period){
  if(ex)cards.push(box('المصاريف','receipt',filteredHref('expenses',[period]),egp(ex.total),'بنفس تقرير مدفوعات أمازون لنفس الأيام (ومعاه المؤجل)',
   [...(ex.rows.length?ex.rows.map(x=>row(esc(x.label),egp(x.amount))):['<div class="ps-row"><span>لا توجد مصاريف في الفترة</span></div>']),
    ...(ex.credits?.length?[`<div class="ps-sub">مبالغ موجبة (لصالحك) في التقرير · ${egp(ex.creditsTotal)}</div>`,...ex.credits.map(x=>row(esc(x.label),egp(x.amount)))]:[])]));
- const pr=p.profit;
- if(pr){
-  // Net profit straight from the cards above, so every figure in it can be traced to its card.
-  const signed=(sign,v)=>`<bdi dir="ltr">${sign}${fmt(v??0)}</bdi> <small>ج.م</small>`;
-  cards.push(box('صافي الربح','chart',reportHref('dashboard','Net Profit'),egp(pr.net),'المبيعات − الاستردادات − صافي تكلفة المنتجات − المصاريف + التعويضات + اللي لصالحك',
-   [row('إجمالي المبيعات (product sales)',signed('+',pr.sales)),row('خصم الاستردادات والمرتجعات (Refund)',signed('−',pr.refunded)),row('صافي تكلفة المنتجات',signed('−',(pr.soldCost??0)-(pr.backToStock??0))),`<div class="ps-row ps-detail"><span>تكلفة منتجات الطلبات ${signed('',pr.soldCost)} − تكلفة المرتجع الصالح (رجع المخزن) ${signed('',pr.backToStock)}</span></div>`,row('المصاريف',signed('−',pr.expenses)),row('مبيعات التعويضات (FBA Inventory Reimbursement)',signed('+',pr.reimbursements)),row('مبالغ لصالحك في تقرير أمازون',signed('+',pr.credits)),
-    pr.costMissing?`<div class="ps-row"><span class="text-warning">${fmt(pr.costMissing)} بند مبيعات بدون تكلفة؛ الربح أعلى من الحقيقي لحد ما تتسجل</span></div>`:'']));
+ const lines=p.profitLines;
+ if(lines){
+  // The same lines and figures as the comprehensive report and the dashboard: one calculation (logic.dashboard).
+  const money=v=>v===null||v===undefined?'<span class="text-warning">غير مكتمل</span>':egp(v);
+  const line=m=>lines.find(l=>l.metric===m);
+  const show=m=>{const l=line(m);return l?row(esc(l.label),money(l.total)):'';};
+  const detail=`<div class="ps-row ps-detail"><span>${['Orders Product Cost','Reimbursement Product Cost','Sellable Returned Cost'].map(line).filter(Boolean).map(l=>esc(l.label)+' '+money(l.total)).join(' · ')}</span></div>`;
+  cards.push(box('صافي الربح','chart',reportHref('dashboard','Net Profit'),money(line('Net Profit')?.total??null),'صافي المبيعات − صافي تكلفة المنتجات − المصاريف',
+   [show('Gross Sales'),show('Return Sales Deduction'),show('Reimbursement Sales'),show('Net Sales'),show('Net Product Cost'),detail,show('Total Expenses'),
+    p.sales?.costMissing?`<div class="ps-row"><span class="text-warning">${fmt(p.sales.costMissing)} بند مبيعات بدون تكلفة؛ الربح أعلى من الحقيقي لحد ما تتسجل</span></div>`:'']));
  }
  return `<section class="period-summary" aria-label="ملخص الفترة">${cards.join('')}</section>`;
 }
