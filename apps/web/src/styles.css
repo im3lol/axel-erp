@@ -93,3 +93,26 @@ input[type="date"],input[type="number"]{direction:ltr;font-variant-numeric:tabul
 .notice-entry[role="link"]{cursor:pointer}
 .notice-entry[role="link"]:hover{background:#edf3fc}
 .notice-entry[role="link"]:focus-visible{outline:2px solid #3973f4;outline-offset:-2px}
+
+/* Monthly net sales card (overview) */
+.mns-card{margin-bottom:1rem}
+.mns-head{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap;margin-bottom:.75rem}
+.mns-head .card-title{margin:0}
+.mns-tools{display:flex;gap:.5rem;align-items:center}
+.mns-tools select{width:auto}
+.mns-stats{display:flex;gap:2.5rem;flex-wrap:wrap;margin-bottom:1rem}
+.mns-stat-title,.mns-stat-note{color:var(--ax-text-muted);font-size:.85rem}
+.mns-stat-value{font-size:1.6rem;font-weight:700;display:flex;align-items:center;gap:.5rem;margin:.15rem 0}
+.mns-badge{font-size:.8rem;font-weight:600}
+.mns-badge.up{color:#16a34a}
+.mns-badge.down{color:#dc2626}
+.mns-chart{width:100%;height:auto;display:block}
+.mns-grid{stroke:var(--ax-border);stroke-width:1}
+.mns-axis{fill:var(--ax-text-muted);font-size:13px}
+.mns-value{fill:var(--ax-text);font-size:14px;font-weight:700}
+.mns-bar{fill:var(--ax-accent)}
+.mns-bar.partial{fill:url(#mns-hatch);stroke:var(--ax-accent);stroke-width:2}
+.mns-hatch-bg{fill:var(--ax-soft)}
+.mns-hatch-line{stroke:var(--ax-accent);stroke-width:3}
+.mns-foot{color:var(--ax-text-muted);font-size:.8rem;margin:.5rem 0 .25rem}
+.mns-table summary{cursor:pointer;color:var(--ax-accent);font-size:.85rem}

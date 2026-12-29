@@ -5,6 +5,7 @@ import{sourceStatus}from'../components/source-status.js';
 import{reportHref,filteredHref,scopedHref}from'../components/report-links.js';
 import{openNotification}from'../components/notification-navigation.js';
 import {financialReadiness,pendingPayments} from '../components/financial-readiness.js';
+import {monthlyNetSales} from '../components/monthly-net-sales.js';
 // The period at a glance: sales, returns, reimbursements, stock and expenses, each with money, units and products.
 // Money fields are absent for users without financial access; those rows are left out, not shown as zero.
 function periodSummary(p,period){
@@ -64,6 +65,8 @@ export async function overview(root){
  root.querySelectorAll('[data-account]').forEach(b=>b.onclick=()=>document.dispatchEvent(new CustomEvent('axel:scope',{detail:b.dataset.account})));
  root.querySelectorAll('[data-open-activity]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await openNotification(+b.dataset.openActivity,state);}catch(error){toast(error.message,true);}finally{b.disabled=false;}});
  if(data.financial&&data.metrics.profit===null){root.querySelector('.financial-warning')?.remove();root.querySelector('.alert-info')?.remove();const review=document.createElement('div');review.innerHTML=financialReadiness(data,scopedHref('data-quality',{from:state.from,to:state.to}),reportHref('dashboard','Net Profit'));root.querySelector('.metric-grid').after(review);}
+ // Monthly net sales first: the most important view of the page (money: only for users with financial access).
+ if(state.user.canDashboard){const monthlyRoot=document.createElement('div');root.prepend(monthlyRoot);api('/api/monthly').then(m=>{if(monthlyRoot.isConnected)monthlyNetSales(monthlyRoot,m,{reportHref:scopedHref('business-report',{from:state.from,to:state.to})});},()=>{if(monthlyRoot.isConnected)monthlyRoot.innerHTML='<div class="alert alert-warning">تعذّر تحميل صافي المبيعات الشهري. أعد فتح الصفحة للمحاولة.</div>';});}
  const sourceRoot=document.createElement('div');root.prepend(sourceRoot);sourceStatus(sourceRoot,status.sources);
  const chartRoot=document.createElement('div');root.append(chartRoot);const result=await charts;if(root.isConnected){if(result.error)chartRoot.innerHTML='<div class="alert alert-warning">تعذّر تحميل الرسم. أعد فتح الصفحة للمحاولة.</div>';else renderCharts(chartRoot,result.data.analytics,{compact:true});}
 }
