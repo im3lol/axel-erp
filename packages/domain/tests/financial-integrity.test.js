@@ -11,6 +11,17 @@ test('missing sales are unknown across profit and monthly reports; real zero and
  assert.equal(logic.monthly(d,'total',to).soFar.net,null);
  const zero=logic.build({products:[product],orders:[{...order,'item-price':0}]});assert.equal(metric(zero,'Gross Sales'),0);assert.equal(metric(zero,'Net Profit'),-40);
 });
+test('monthly net sales: split per account, and the last complete month against the month before',()=>{
+ const sale=(account,date,price)=>({account,sku:'SKU',asin:'ASIN',ukey:account+date,'amazon-order-id':account+date,'purchase-date':date,'order-status':'Shipped',quantity:1,'item-price':price});
+ const orders=[];
+ for(let day=1;day<=28;day++){const dd=String(day).padStart(2,'0');orders.push(sale('Axel','2026-10-'+dd,100),sale('Novena','2026-10-'+dd,50),sale('Axel','2026-11-'+dd,200));}
+ orders.push(sale('Axel','2026-12-01',300));
+ const m=logic.monthly(logic.build({products:[product,{...product,account:'Novena'}],orders}),'total','2026-12-05');
+ assert.deepEqual(m.months.map(x=>[x.month,x.partial]),[['2026-10',false],['2026-11',false],['2026-12',true]]);
+ assert.deepEqual(m.months[0].byAccount,{total:4200,Axel:2800,Novena:1400});
+ assert.equal(m.lastFull.month,'2026-11');assert.equal(m.lastFull.net,5600);assert.equal(m.lastFull.prevMonth,'2026-10');assert.equal(m.lastFull.prevNet,4200);
+ assert.equal(m.soFar.net,300);assert.equal(m.soFar.prevTo,'2026-11-05');assert.equal(m.soFar.prevNet,1000);assert.deepEqual(m.soFar.byAccount,{total:300,Axel:300,Novena:0});
+});
 test('only cash-reimbursed units contribute acquisition cost; inventory compensation is not expensed twice',()=>{
  const d=logic.build({products:[product],reimbursements:[{account:'Axel',sku:'SKU',ukey:'R','reimbursement-id':'R','approval-date':from,reason:'WarehouseLost','quantity-reimbursed-total':3,'quantity-reimbursed-cash':1,'quantity-reimbursed-inventory':2,'amount-total':30}]});
  assert.equal(d.reimbursements[0].qty,3);assert.equal(d.reimbursements[0].productCost,20);assert.equal(d.reimbursements[0].profit,10);assert.equal(metric(d,'Net Profit'),10);

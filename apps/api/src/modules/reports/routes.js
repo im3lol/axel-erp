@@ -99,7 +99,13 @@ module.exports={
  'GET /api/business-report':async req=>{finance(req);const{from,to}=dates(req.query);const data=await require('./business').businessReport(req.scope,from,to);data.sources=await require('../../services/source-freshness').read(req.scope,'business-report');return data;},
  'GET /api/dashboard':async req=>{finance(req);const{from,to}=dates(req.query);return report(req.scope,'profit',from,to);},
  'GET /api/goods':async req=>{const{from,to}=dates(req.query);return report(req.scope,'goods',from,to);},
- 'GET /api/monthly':async req=>{finance(req);return logic.monthly(await store.derived(req.scope.names),'total');},
+ // Net sales per month for the overview chart: Cairo's today, one calculation per data revision and day.
+ 'GET /api/monthly':async req=>{
+  finance(req);const d=await store.derived(req.scope.names),today=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
+  let memo=monthlies.get(d);if(!memo||memo.today!==today){memo={today,value:logic.monthly(d,'total',today)};monthlies.set(d,memo);}
+  const first=require('./service').DATA_FROM.slice(0,7),m=memo.value;
+  return {...m,months:m.months.filter(x=>x.month>=first),today,accounts:req.scope.accounts.map(a=>a.name)};
+ },
  'GET /api/overview':async req=>{
   const{from,to}=dates(req.query),d=await store.derived(req.scope.names);
   // One answer per data revision, period and permission level.
@@ -109,7 +115,7 @@ module.exports={
   return memo.get(memoKey);
  },
 };
-const overviews=new WeakMap();
+const overviews=new WeakMap(),monthlies=new WeakMap();
 // Value at cost of the stock whose cost is known; stock without a cost is counted separately (stockMissingCost).
 const knownStockValue=inventory=>Math.round(inventory.filter(i=>!i.duplicate&&i.costKnown!==false).reduce((n,i)=>n+(i.stock||0)*(Number(i.cost)||0),0)*100)/100;
 async function buildOverview(req,d,from,to){

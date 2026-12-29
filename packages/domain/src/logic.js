@@ -603,7 +603,10 @@ function goods(d, from, to) {
 // Months start where the order data is complete (a month with orders on at least 20 days, and every month after it),
 // so a few stray old orders do not draw a misleading tiny bar.
 function monthly(d, account, today = new Date().toISOString().slice(0, 10)) {
-  const pick = rows => { const r = rows.find(x => x.metric === 'Net Sales'); return account === 'Axel' ? r.axel : account === 'Novena' ? r.novena : r.total; };
+  const netRow = (from, to) => dashboard(d, from, to).find(x => x.metric === 'Net Sales');
+  const pick = r => account === 'Axel' ? r.axel : account === 'Novena' ? r.novena : r.total;
+  // Each month split by account (null = that part is not complete), for the account switch on the overview chart.
+  const split = r => ({ total: r.total, Axel: r.axel, Novena: r.novena });
   const days = new Map();
   for (const o of d.orders) if (isSale(o) && o.date) { const m = o.date.slice(0, 7); if (!days.has(m)) days.set(m, new Set()); days.get(m).add(o.date); }
   const thisMonth = today.slice(0, 7);
@@ -612,11 +615,18 @@ function monthly(d, account, today = new Date().toISOString().slice(0, 10)) {
   let start = 0;
   months.forEach((m, i) => { if (m !== thisMonth && (days.get(m) || new Set()).size < 20) start = i + 1; });
   const lastDay = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
-  const out = months.slice(start).map(m => ({ month: m, net: pick(dashboard(d, m + '-01', m === thisMonth ? today : lastDay(m))), partial: m === thisMonth }));
+  const out = months.slice(start).map(m => { const r = netRow(m + '-01', m === thisMonth ? today : lastDay(m)); return { month: m, net: pick(r), byAccount: split(r), partial: m === thisMonth }; });
   // this month so far against the same days of last month (a fair comparison while the month is still running)
   const prev = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
   const prevTo = prev + '-' + String(Math.min(+today.slice(8, 10), +lastDay(prev).slice(8, 10))).padStart(2, '0');
-  return { months: out, soFar: { from: thisMonth + '-01', to: today, net: pick(dashboard(d, thisMonth + '-01', today)), prevFrom: prev + '-01', prevTo, prevNet: pick(dashboard(d, prev + '-01', prevTo)) } };
+  const now = netRow(thisMonth + '-01', today), before = netRow(prev + '-01', prevTo);
+  // the last complete month against the month before it
+  const full = out.filter(x => !x.partial), last = full[full.length - 1] || null, prior = full[full.length - 2] || null;
+  return {
+    months: out,
+    soFar: { from: thisMonth + '-01', to: today, net: pick(now), byAccount: split(now), prevFrom: prev + '-01', prevTo, prevNet: pick(before), prevByAccount: split(before) },
+    lastFull: last ? { month: last.month, net: last.net, byAccount: last.byAccount, prevMonth: prior ? prior.month : null, prevNet: prior ? prior.net : null, prevByAccount: prior ? prior.byAccount : null } : null
+  };
 }
 
 module.exports = { monthly, goods, build, dashboard, parseDate, parseLedgerDate, T, N, V, expectedOrderFees };
